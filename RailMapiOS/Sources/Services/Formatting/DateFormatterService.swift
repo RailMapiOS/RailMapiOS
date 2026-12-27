@@ -17,6 +17,7 @@ protocol DateFormatterServiceProtocol {
     func formatJourneyDate(_ date: Date?) -> String
     func formatJourneyTime(_ date: Date?) -> String
     func calculateDuration(startDate: Date?, endDate: Date?) -> String
+    func format(duration: TimeInterval) -> String
 }
 
 class DateFormatterService: DateFormatterServiceProtocol {
@@ -93,9 +94,12 @@ extension DateFormatterService {
             LogManager.error("Cannot compute duration: missing start or end date", category: "calculations")
             return "N/A"
         }
-        let interval = endDate.timeIntervalSince(startDate)
-        let hours = Int(interval) / 3600
-        let minutes = (Int(interval) % 3600) / 60
+        return format(duration: endDate.timeIntervalSince(startDate))
+    }
+
+    func format(duration: TimeInterval) -> String {
+        let hours = Int(duration) / 3600
+        let minutes = (Int(duration) % 3600) / 60
         return String(format: "%02dh%02d", hours, minutes)
     }
 }

@@ -25,7 +25,28 @@ struct BackendPolicy: Equatable, Sendable {
         bySource[source] ?? standard
     }
 
-    static let current = BackendPolicy(standard: .api)
+    static var current: BackendPolicy {
+        var policy = BackendPolicy(standard: .api, bySource: [
+            // RailMapAPI does not have Eurostar, and does not find Renfe trains
+            // by their number.
+            TransitNetwork.eurostar.rawValue: .onDevice,
+            TransitNetwork.renfe.rawValue: .onDevice
+        ])
+        #if DEBUG
+        if let choice = debugChoice {
+            policy = BackendPolicy(standard: choice)
+        }
+        #endif
+        return policy
+    }
+
+    #if DEBUG
+    /// Sends every network to one backend, to compare them. Set in the debug menu.
+    static var debugChoice: BackendChoice? {
+        get { UserDefaults.standard.string(forKey: "debug.backend").flatMap(BackendChoice.init) }
+        set { UserDefaults.standard.set(newValue?.rawValue, forKey: "debug.backend") }
+    }
+    #endif
 }
 
 /// Finds the backend of a network.
@@ -33,13 +54,20 @@ struct BackendPolicy: Equatable, Sendable {
 /// There is no fallback from one backend to the other: it would hide failures,
 /// and keep a server necessary for networks meant to do without.
 struct TransitRouter: Sendable {
-    var policy: BackendPolicy
+    /// Read at each request, so that the debug menu applies at once.
+    var policy: @Sendable () -> BackendPolicy
     var backends: [BackendChoice: any TransitBackend]
 
-    static let live = TransitRouter(policy: .current, backends: [.api: APIBackend()])
+    static let live: TransitRouter = {
+        let api = APIBackend()
+        return TransitRouter(
+            policy: { .current },
+            backends: [.api: api, .onDevice: OnDeviceBackend(following: api)]
+        )
+    }()
 
     func backend(for source: String) throws -> any TransitBackend {
-        let choice = policy.choice(for: source)
+        let choice = policy().choice(for: source)
         guard let backend = backends[choice] else {
             throw TransitError.backendUnavailable(choice, source: source)
         }

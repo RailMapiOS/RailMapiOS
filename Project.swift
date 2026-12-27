@@ -8,6 +8,8 @@ let project = Project(
     options: .options(developmentRegion: "en"),
     packages: [
             .package(path: "RailMapiOS/Packages/Helpers"),
+            // Reads the timetables of the operators, through LocomoSwift.
+            .package(path: "RailMapiOS/Packages/OnDeviceTransit"),
             .package(url: "https://github.com/AliSoftware/OHHTTPStubs", .upToNextMinor(from: "9.1.0")),
             // 1.26.0 carries "Fixed: Xcode 27 Beta 1 Support". On 1.25.5 the
             // Xcode 27 compiler rejects TCA's own NavigationStack+Observation.swift
@@ -67,6 +69,7 @@ let project = Project(
                 .package(product: "Helpers"),
                 .package(product: "OHHTTPStubs"),
                 .package(product: "OHHTTPStubsSwift"),
+                .package(product: "OnDeviceTransit"),
                 .package(product: "ComposableArchitecture")
             ],
             settings: .settings(base: [
@@ -141,6 +144,7 @@ let project = Project(
                 .package(product: "Helpers"),
                 .package(product: "OHHTTPStubs"),
                 .package(product: "OHHTTPStubsSwift"),
+                .package(product: "OnDeviceTransit"),
                 .package(product: "ComposableArchitecture")
             ],
             settings: .settings(base: [

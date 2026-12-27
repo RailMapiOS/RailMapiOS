@@ -87,6 +87,16 @@ struct BottomSheetView: View {
                     }
                 }
                 Divider()
+                Picker("Backend", selection: Binding(
+                    get: { BackendPolicy.debugChoice },
+                    set: { BackendPolicy.debugChoice = $0 }
+                )) {
+                    Text(verbatim: "As in release").tag(BackendChoice?.none)
+                    Text(verbatim: "On device").tag(BackendChoice?.some(.onDevice))
+                    Text(verbatim: "RailMapAPI").tag(BackendChoice?.some(.api))
+                }
+                .pickerStyle(.menu)
+                Divider()
                 Button {
                     store.send(.profileButtonTapped)
                 } label: {

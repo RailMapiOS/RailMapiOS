@@ -25,4 +25,6 @@ protocol TransitBackend: Sendable {
 enum TransitError: Error, Equatable {
     /// The policy sends this network to a backend the app does not have.
     case backendUnavailable(BackendChoice, source: String)
+    /// The backend does not have this network.
+    case unknownNetwork(String)
 }

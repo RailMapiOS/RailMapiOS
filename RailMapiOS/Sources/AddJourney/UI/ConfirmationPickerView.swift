@@ -35,11 +35,15 @@ struct ConfirmationView: View {
                     if let depInfo = store.departureStationInfo,
                        let arrInfo = store.arrivalStationInfo,
                        let depDate = ConfirmationFeature.convertToDate(from: depInfo.departureTime, using: store.pickedJourney.date),
-                       let arrDate = ConfirmationFeature.convertToDate(from: arrInfo.arrivalTime, using: store.pickedJourney.date) {
+                       let arrDate = ConfirmationFeature.convertToDate(from: arrInfo.arrivalTime, using: store.pickedJourney.date),
+                       let duration = store.pickedJourney.journey.duration(
+                           from: depInfo.stopPoint.id, to: arrInfo.stopPoint.id, on: store.pickedJourney.date
+                       ) {
 
                         VStack {
                             StationView(stationLabel: depInfo.stopPoint.name, date: depDate, arrival: false)
-                            DurationView(startDate: depDate, endDate: arrDate)
+                            // The two clocks may not show the same time (London, Paris).
+                            DurationView(startDate: depDate, endDate: depDate + duration)
                             StationView(stationLabel: arrInfo.stopPoint.label, date: arrDate, arrival: true)
                         }
                         .padding(.vertical)
