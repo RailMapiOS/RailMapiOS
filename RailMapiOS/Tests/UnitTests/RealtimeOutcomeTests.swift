@@ -14,15 +14,13 @@
 //  does not erase one that knew more, the outcome is stored on the journey,
 //  and "is this journey over?" counts from the expected arrival.
 //
-//  The reducers that call these pieces are not driven here. `TestStore` tests
-//  for them pass with the current pointfree packages (TCA 1.27.1,
-//  swift-dependencies 1.17.2) but crash the test process with the versions
-//  pinned in Package.resolved: swift-dependencies 1.12.0 reads Swift Testing's
+//  The last three tests drive the reducers themselves with a `TestStore`. They
+//  need swift-dependencies 1.17 or later: 1.12.0 read Swift Testing's
 //  `Test.current` through a hand-copied layout that Xcode 27.3 no longer
-//  matches (EXC_BAD_ACCESS in `Test.id.getter`, on any dependency access).
-//  Add them once the packages are updated.
+//  matches, and crashed the test process on any dependency access.
 //
 
+import ComposableArchitecture
 import Foundation
 import SwiftData
 import Testing
@@ -184,7 +182,98 @@ struct RealtimeOutcomeTests {
         #expect(late.isPast(at: Self.end.addingTimeInterval(71 * 60)))
     }
 
+    // MARK: - End to end through the reducers
+
+    @Test("A reported delay is stored, and an empty poll afterwards does not lose it")
+    func reducerStoresDelayAndKeepsIt() async throws {
+        let journey = makeJourney()
+        let journeyID = try #require(journey.id)
+        let tripID = try #require(journey.idVehiculeJourney)
+        let saved = LockIsolated<[SavedOutcome]>([])
+
+        var state = AppFeature.State()
+        state.bottomSheet.allJourneys = [journey]
+
+        let store = TestStore(initialState: state) {
+            AppFeature()
+        } withDependencies: {
+            $0.dataControllerClient.saveRealtimeOutcome = { id, delay, cancelled in
+                saved.withValue { $0.append(SavedOutcome(id: id, delay: delay, cancelled: cancelled)) }
+            }
+        }
+        store.exhaustivity = .off
+
+        var late = RealtimeStatus(tripID: tripID, lastUpdated: Self.end)
+        late.arrivalDelaySeconds = 2400
+        await store.send(.realtimeUpdateReceived(journeyID: journeyID, status: late))
+        await store.finish()
+
+        #expect(saved.value == [SavedOutcome(id: journeyID, delay: 2400, cancelled: false)])
+        #expect(journey.lastArrivalDelaySeconds == 2400)
+
+        // The trip has left the feed: the next poll carries nothing.
+        let empty = RealtimeStatus(tripID: tripID, lastUpdated: Self.end.addingTimeInterval(60))
+        await store.send(.realtimeUpdateReceived(journeyID: journeyID, status: empty))
+        await store.finish()
+
+        #expect(store.state.realtimeUpdates[journeyID]?.arrivalDelaySeconds == 2400)
+        #expect(store.state.bottomSheet.realtimeUpdates[journeyID]?.arrivalDelaySeconds == 2400)
+        #expect(saved.value.count == 1, "Nothing changed, so nothing should be written again.")
+    }
+
+    @Test("After a relaunch, a finished journey gets its stored delay back")
+    func relaunchRestoresStoredDelay() async throws {
+        let journey = makeJourney()
+        let journeyID = try #require(journey.id)
+        journey.recordRealtimeOutcome(arrivalDelaySeconds: 2400, isCancelled: false)
+
+        let store = TestStore(initialState: AppFeature.State()) {
+            AppFeature()
+        } withDependencies: {
+            $0.continuousClock = TestClock()
+            $0.mapClient = .liveValue
+            $0.journeyFilterClient = .liveValue
+        }
+        store.exhaustivity = .off
+
+        await store.send(.journeysLoaded([journey]))
+
+        #expect(store.state.realtimeUpdates[journeyID]?.arrivalDelaySeconds == 2400)
+        #expect(store.state.bottomSheet.realtimeUpdates[journeyID]?.arrivalDelaySeconds == 2400)
+
+        await store.skipInFlightEffects()
+    }
+
+    @Test("Opening a finished journey shows its stored delay, and an empty fetch keeps it")
+    func detailKeepsStoredDelay() async throws {
+        let journey = makeJourney()
+        let tripID = try #require(journey.idVehiculeJourney)
+        journey.recordRealtimeOutcome(arrivalDelaySeconds: 2400, isCancelled: false)
+
+        let store = TestStore(
+            initialState: JourneyDetailFeature.State(
+                journey: journey,
+                realtimeStatus: journey.persistedRealtimeStatus
+            )
+        ) {
+            JourneyDetailFeature()
+        }
+        store.exhaustivity = .off
+
+        await store.send(.realtimeStatusFetched(RealtimeStatus(tripID: tripID, lastUpdated: Self.end)))
+        #expect(store.state.realtimeStatus?.arrivalDelaySeconds == 2400)
+
+        await store.send(.realtimeStatusFetched(nil))
+        #expect(store.state.realtimeStatus?.arrivalDelaySeconds == 2400)
+    }
+
     // MARK: - Helpers
+
+    private struct SavedOutcome: Equatable {
+        let id: UUID
+        let delay: Int?
+        let cancelled: Bool
+    }
 
     private func makeJourney() -> Journey {
         Journey.fixture(start: Self.start, end: Self.end, in: context)
