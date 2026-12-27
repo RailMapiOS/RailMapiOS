@@ -124,7 +124,7 @@ final class SearchJourneyDataSource: JourneyRowDataSource {
 
         self.headsign = journey.headsign
         self.company = journey.company ?? "N/A"
-        self.duration = Self.calculateDuration(from: journey, formatter: dateFormatterService)
+        self.duration = journey.duration().map(dateFormatterService.format(duration:)) ?? "N/A"
 
         if showOperatingDays {
             self.footer = .search(
@@ -188,14 +188,8 @@ final class SearchJourneyDataSource: JourneyRowDataSource {
         // Recalculate duration between selected stations
         if let depID = departureStationID,
            let arrID = arrivalStationID,
-           let depStop = journey.stopTimes.first(where: { $0.stopPoint.id == depID }),
-           let arrStop = journey.stopTimes.first(where: { $0.stopPoint.id == arrID }) {
-            let timeFormatter = DateFormatter()
-            timeFormatter.dateFormat = "HHmmss"
-            if let depDate = timeFormatter.date(from: depStop.departureTime),
-               let arrDate = timeFormatter.date(from: arrStop.arrivalTime) {
-                self.duration = dateFormatterService.calculateDuration(startDate: depDate, endDate: arrDate)
-            }
+           let duration = journey.duration(from: depID, to: arrID) {
+            self.duration = dateFormatterService.format(duration: duration)
         }
     }
 
@@ -250,20 +244,5 @@ final class SearchJourneyDataSource: JourneyRowDataSource {
             arrivalTime: formatter.formattedHour(from: arrStop?.arrivalTime ?? ""),
             arrivalColor: arrColor
         )
-    }
-
-    private static func calculateDuration(
-        from journey: VehicleJourney,
-        formatter: DateFormatterServiceProtocol
-    ) -> String {
-        guard let depTime = journey.stopTimes.first?.departureTime,
-              let arrTime = journey.stopTimes.last?.arrivalTime else { return "N/A" }
-
-        let timeFormatter = DateFormatter()
-        timeFormatter.dateFormat = "HHmmss"
-        guard let depDate = timeFormatter.date(from: depTime),
-              let arrDate = timeFormatter.date(from: arrTime) else { return "N/A" }
-
-        return formatter.calculateDuration(startDate: depDate, endDate: arrDate)
     }
 }

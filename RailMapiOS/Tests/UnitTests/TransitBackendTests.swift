@@ -25,7 +25,7 @@ struct TransitBackendTests {
     @Test("Each network is answered by its backend")
     func routing() async throws {
         let router = TransitRouter(
-            policy: BackendPolicy(standard: .onDevice, bySource: ["sncb": .api]),
+            policy: { BackendPolicy(standard: .onDevice, bySource: ["sncb": .api]) },
             backends: [.onDevice: StubBackend(name: "device"), .api: StubBackend(name: "server")]
         )
         let french = try await router.backend(for: "sncf-ter").vehicleJourneys(trainNumber: "6123", source: "sncf-ter")
@@ -36,7 +36,7 @@ struct TransitBackendTests {
 
     @Test("A backend the app does not have is an error, not an empty answer")
     func missingBackend() {
-        let router = TransitRouter(policy: BackendPolicy(standard: .onDevice), backends: [.api: StubBackend(name: "server")])
+        let router = TransitRouter(policy: { BackendPolicy(standard: .onDevice) }, backends: [.api: StubBackend(name: "server")])
         #expect(throws: TransitError.backendUnavailable(.onDevice, source: "sncf-ter")) {
             try router.backend(for: "sncf-ter")
         }

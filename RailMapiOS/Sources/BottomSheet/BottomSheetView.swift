@@ -8,6 +8,7 @@ import SwiftUI
 
 struct BottomSheetView: View {
     @Bindable var store: StoreOf<BottomSheetFeature>
+    @State private var safeAreaBottom: CGFloat = 0
 
     var body: some View {
         NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
@@ -51,10 +52,13 @@ struct BottomSheetView: View {
                 CustomTabBarView(selectedTab: Binding(
                     get: { store.selectedTab },
                     set: { store.send(.tabSelected($0)) }
-                ))
+                ), safeAreaBottom: safeAreaBottom)
                 .background(.ultraThinMaterial)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.safeAreaInsets.bottom
+        } action: { safeAreaBottom = $0 }
     }
 
     // MARK: - Custom Header (large title + profile button side by side)
@@ -82,6 +86,16 @@ struct BottomSheetView: View {
                         Label(kind.label, systemImage: kind.systemImage)
                     }
                 }
+                Divider()
+                Picker("Backend", selection: Binding(
+                    get: { BackendPolicy.debugChoice },
+                    set: { BackendPolicy.debugChoice = $0 }
+                )) {
+                    Text(verbatim: "As in release").tag(BackendChoice?.none)
+                    Text(verbatim: "On device").tag(BackendChoice?.some(.onDevice))
+                    Text(verbatim: "RailMapAPI").tag(BackendChoice?.some(.api))
+                }
+                .pickerStyle(.menu)
                 Divider()
                 Button {
                     store.send(.profileButtonTapped)

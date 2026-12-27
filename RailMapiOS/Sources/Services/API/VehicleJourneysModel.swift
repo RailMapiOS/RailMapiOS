@@ -203,6 +203,8 @@ struct StopTime: Codable {
     let headsign: String
     let stopPoint: StopPoint
     let pickupAllowed, dropOffAllowed, skippedStop: Bool
+    /// The time zone of the times. Nil when the backend does not give it.
+    var timeZone: String?
 
     enum CodingKeys: String, CodingKey {
         case arrivalTime = "arrival_time"

@@ -18,11 +18,7 @@ struct SearchResultRow: View {
     }
 
     private var duration: String {
-        let timeFormatter = DateFormatter()
-        timeFormatter.dateFormat = "HHmmss"
-        guard let dep = timeFormatter.date(from: result.originTime),
-              let arr = timeFormatter.date(from: result.destinationTime) else { return "—" }
-        return Self.timeFormatter.calculateDuration(startDate: dep, endDate: arr)
+        result.representative.duration().map(Self.timeFormatter.format(duration:)) ?? "—"
     }
 
     private var nextDepartureLabel: String? {
