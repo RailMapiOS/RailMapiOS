@@ -17,7 +17,7 @@ extension Schedule {
     }
 
     /// To change with the fields below, or what they mean.
-    private static let version: Int32 = 2
+    private static let version: Int32 = 3
 
     func write(to url: URL) throws {
         var data = Data()
@@ -37,6 +37,7 @@ extension Schedule {
         add(tripServices); add(tripsByID); add(tripsByNumber)
         add(visits); add(firstVisits); add(visitsByStop); add(firstVisitsByStop)
         add(days); add(firstDays)
+        add(tripShapes); add(shapePositions); add(firstShapePoints)
         try data.write(to: url, options: .atomic)
     }
 
@@ -69,6 +70,7 @@ extension Schedule {
         tripServices = try read(); tripsByID = try read(); tripsByNumber = try read()
         visits = try read(); firstVisits = try read(); visitsByStop = try read(); firstVisitsByStop = try read()
         days = try read(); firstDays = try read()
+        tripShapes = try read(); shapePositions = try read(); firstShapePoints = try read()
         guard position == data.count, isValid else { throw FileError.unreadable }
     }
 
@@ -82,7 +84,7 @@ extension Schedule {
         func arePositions(_ values: [Int32], in count: Int, from first: Int32 = 0) -> Bool {
             values.allSatisfy { $0 >= first && $0 < Int32(count) }
         }
-        let services = firstDays.count - 1
+        let services = firstDays.count - 1, shapes = firstShapePoints.count - 1
         return [stopIDs, stopNames, stopTimeZoneIDs, stopPlatforms].allSatisfy { areStarts($0.starts, of: $0.bytes.count, groups: stopCount) }
             && [tripIDs, tripNumbers].allSatisfy { areStarts($0.starts, of: $0.bytes.count, groups: tripCount) }
             && stopPositions.count == 2 * stopCount
@@ -96,5 +98,7 @@ extension Schedule {
             && visitsByStop.count == visits.count && arePositions(visitsByStop, in: visits.count)
             && areStarts(firstVisitsByStop, of: visits.count, groups: stopCount)
             && areStarts(firstDays, of: days.count, groups: services)
+            && tripShapes.count == tripCount && arePositions(tripShapes, in: shapes, from: -1)
+            && shapePositions.count.isMultiple(of: 2) && areStarts(firstShapePoints, of: shapePositions.count / 2, groups: shapes)
     }
 }

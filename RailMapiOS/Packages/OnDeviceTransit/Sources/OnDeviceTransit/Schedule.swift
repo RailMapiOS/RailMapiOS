@@ -49,6 +49,13 @@ struct Schedule: Sendable {
     var days: [Int32] = []
     var firstDays: [Int32] = [0]
 
+    // Shapes: their points one shape after the other, in travel order.
+    /// The shape of each trip, or -1. Most networks publish none.
+    var tripShapes: [Int32] = []
+    /// Two for each point: latitude and longitude.
+    var shapePositions: [Double] = []
+    var firstShapePoints: [Int32] = [0]
+
     /// The passage of a trip at a stop, in 16 bytes.
     struct Visit: Sendable, BitwiseCopyable {
         var stopNumber: Int32
@@ -81,6 +88,16 @@ extension Schedule {
     func latitude(ofStop stop: Int) -> Double? { known(stopPositions[2 * stop]) }
     func longitude(ofStop stop: Int) -> Double? { known(stopPositions[2 * stop + 1]) }
     /// A position that is nowhere on Earth is not one.
+    /// Empty when the feed has none for this trip.
+    func shape(ofTrip trip: Int) -> [GeoPoint] {
+        guard tripShapes[trip] >= 0 else { return [] }
+        let shape = Int(tripShapes[trip])
+        return (Int(firstShapePoints[shape])..<Int(firstShapePoints[shape + 1])).compactMap { point in
+            guard let latitude = known(shapePositions[2 * point]), let longitude = known(shapePositions[2 * point + 1]) else { return nil }
+            return GeoPoint(latitude: latitude, longitude: longitude)
+        }
+    }
+
     private func known(_ value: Double) -> Double? { abs(value) <= 180 ? value : nil }
 
     func number(ofTrip trip: Int) -> String? {
@@ -193,6 +210,31 @@ extension Schedule {
         let keys = (0..<tripIDs.count).map { Timetable.searchKey(tripNumbers[$0]) }
         tripsByNumber = keys.indices.filter { !keys[$0].isEmpty }.sorted { (keys[$0], $0) < (keys[$1], $1) }.map(Int32.init)
         (firstDays, days) = Self.days(of: services, in: feed)
+        addShapes(of: feed, trips: trips)
+    }
+
+    private mutating func addShapes(of feed: Feed, trips: [String: Int32]) {
+        tripShapes = [Int32](repeating: -1, count: tripIDs.count)
+        let points = feed.shapes.points
+        guard !points.isEmpty else { return }
+
+        var shapes: [String: Int32] = [:]
+        let shapeOfPoint = points.map { point in
+            let shape = shapes[point.shapeID] ?? Int32(shapes.count)
+            shapes[point.shapeID] = shape
+            return shape
+        }
+        let (starts, positions) = Self.group(shapeOfPoint, count: shapes.count)
+        firstShapePoints = starts
+        for shape in 0..<shapes.count {
+            let sorted = positions[Int(starts[shape])..<Int(starts[shape + 1])]
+                .sorted { (points[Int($0)].sequence, $0) < (points[Int($1)].sequence, $1) }
+            for point in sorted { shapePositions += [points[Int(point)].latitude, points[Int(point)].longitude] }
+        }
+        for trip in feed.trips.trips {
+            guard let number = trips[trip.tripID], let shape = trip.shapeID.flatMap({ shapes[$0] }) else { continue }
+            tripShapes[Int(number)] = shape
+        }
     }
 
     /// Sorts positions by group: `starts` gives where each group begins, and
