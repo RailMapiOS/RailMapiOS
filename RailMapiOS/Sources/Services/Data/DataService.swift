@@ -98,6 +98,21 @@ final class DataService {
         save()
     }
 
+    // MARK: - Refund claim
+
+    func saveBookingReference(journeyID: UUID, reference: String?) {
+        guard let journey = loadJourneys().first(where: { $0.id == journeyID }) else { return }
+        journey.bookingReference = reference
+        save()
+    }
+
+    func saveRefundClaim(journeyID: UUID, requestedAt: Date?, receivedAt: Date?) {
+        guard let journey = loadJourneys().first(where: { $0.id == journeyID }) else { return }
+        journey.refundRequestedAt = requestedAt
+        journey.refundReceivedAt = receivedAt
+        save()
+    }
+
     // MARK: - Private
 
     private func save() {

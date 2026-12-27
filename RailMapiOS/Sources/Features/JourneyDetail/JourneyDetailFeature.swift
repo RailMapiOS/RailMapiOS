@@ -13,7 +13,9 @@ struct JourneyDetailFeature {
         static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.journey.id == rhs.journey.id &&
             lhs.realtimeStatus == rhs.realtimeStatus &&
-            lhs.refundFlow == rhs.refundFlow
+            lhs.refundFlow == rhs.refundFlow &&
+            lhs.isEditingBookingReference == rhs.isEditingBookingReference &&
+            lhs.bookingReferenceDraft == rhs.bookingReferenceDraft
         }
 
         var journey: Journey
@@ -26,6 +28,9 @@ struct JourneyDetailFeature {
         /// Modal claim flow state (sheet/full-screen cover). Non-nil when the
         /// user has tapped the refund banner.
         @Presents var refundFlow: RefundFlowFeature.State?
+
+        var isEditingBookingReference = false
+        var bookingReferenceDraft = ""
 
         var departureLabel: String {
             guard let stops = journey.stops,
@@ -41,6 +46,35 @@ struct JourneyDetailFeature {
 
         var stopsCount: Int {
             journey.stops?.count ?? 0
+        }
+
+        // MARK: - Times, delay included
+
+        var departureDelayMinutes: Int { max(0, (realtimeStatus?.departureDelaySeconds ?? 0) / 60) }
+        var arrivalDelayMinutes: Int { max(0, (realtimeStatus?.arrivalDelaySeconds ?? 0) / 60) }
+
+        /// When the train leaves and arrives, as far as RailMap knows: the
+        /// schedule plus the delay.
+        var expectedDeparture: Date? {
+            journey.startDate?.addingTimeInterval(TimeInterval(departureDelayMinutes * 60))
+        }
+        var expectedArrival: Date? {
+            journey.endDate?.addingTimeInterval(TimeInterval(arrivalDelayMinutes * 60))
+        }
+
+        enum Progress: Equatable {
+            case departs(inMinutes: Int)
+            case arrives(inMinutes: Int)
+            case completed
+            case cancelled
+        }
+
+        func progress(at now: Date) -> Progress? {
+            if realtimeStatus?.isCancelled == true { return .cancelled }
+            guard let departure = expectedDeparture, let arrival = expectedArrival else { return nil }
+            if now < departure { return .departs(inMinutes: Int(departure.timeIntervalSince(now) / 60)) }
+            if now < arrival { return .arrives(inMinutes: Int(arrival.timeIntervalSince(now) / 60)) }
+            return .completed
         }
 
         // MARK: - Refund eligibility (derived)
@@ -95,6 +129,14 @@ struct JourneyDetailFeature {
             return rules.evaluate(delayMinutes: max(0, delaySeconds / 60))
         }
 
+        /// The card to follow the claim: once the train has arrived, or as soon
+        /// as the user has said something about it.
+        func showsRefundClaim(at now: Date) -> Bool {
+            if journey.hasRefundClaim { return true }
+            guard claimEligibility != nil, let end = journey.endDate else { return false }
+            return end.addingTimeInterval(TimeInterval(realtimeStatus?.arrivalDelaySeconds ?? 0)) <= now
+        }
+
         /// Pre-built payload passed to the refund WebView so the chips have
         /// every field the user needs to copy-paste.
         var refundFlowState: RefundFlowFeature.State? {
@@ -105,22 +147,28 @@ struct JourneyDetailFeature {
                 claimURL: url,
                 operatorName: contact.displayName,
                 requiresLogin: contact.refundFormRequiresLogin,
-                bookingReference: nil,  // user enters once via journey detail later
+                bookingReference: journey.bookingReference,
                 trainNumber: journey.headsign ?? "",
                 journeyDate: journey.startDate ?? Date(),
                 departureLabel: departureLabel,
                 arrivalLabel: arrivalLabel,
-                delayMinutes: claimEligibility?.delayMinutes ?? 0
+                delayMinutes: max(0, (realtimeStatus?.arrivalDelaySeconds ?? 0) / 60),
+                asksIfSent: journey.refundClaimStatus == .toRequest
             )
         }
     }
 
-    enum Action {
+    enum Action: BindableAction {
+        case binding(BindingAction<State>)
         case onAppear
         case onDisappear
         case realtimeStatusFetched(RealtimeStatus?)
         case refundBannerTapped
         case refundBannerDismissed
+        case refundRequestedChanged(Bool)
+        case refundReceivedChanged(Bool)
+        case bookingReferenceTapped
+        case bookingReferenceSaved
         case refundFlow(PresentationAction<RefundFlowFeature.Action>)
         case delegate(Delegate)
 
@@ -132,8 +180,11 @@ struct JourneyDetailFeature {
 
     @Dependency(\.realtimeClient) var realtimeClient
     @Dependency(\.dataControllerClient) var dataController
+    @Dependency(\.date.now) var now
 
     var body: some ReducerOf<Self> {
+        BindingReducer()
+
         Reduce { state, action in
             switch action {
             case .onAppear:
@@ -198,7 +249,39 @@ struct JourneyDetailFeature {
                     await dataController.setRefundBannerDismissed(id, true)
                 }
 
-            case .refundFlow:
+            // MARK: Refund claim
+
+            case .refundRequestedChanged(let isRequested):
+                // The money cannot have come for a claim that was not sent.
+                return saveClaim(
+                    requestedAt: isRequested ? now : nil,
+                    receivedAt: isRequested ? state.journey.refundReceivedAt : nil,
+                    in: state
+                )
+
+            case .refundReceivedChanged(let isReceived):
+                return saveClaim(
+                    requestedAt: state.journey.refundRequestedAt,
+                    receivedAt: isReceived ? now : nil,
+                    in: state
+                )
+
+            case .bookingReferenceTapped:
+                state.bookingReferenceDraft = state.journey.bookingReference ?? ""
+                state.isEditingBookingReference = true
+                return .none
+
+            case .bookingReferenceSaved:
+                state.isEditingBookingReference = false
+                return saveBookingReference(BookingReference.normalized(state.bookingReferenceDraft), in: state)
+
+            case .refundFlow(.presented(.delegate(.bookingReferenceSaved(let reference)))):
+                return saveBookingReference(reference, in: state)
+
+            case .refundFlow(.presented(.delegate(.claimSent))):
+                return .send(.refundRequestedChanged(true))
+
+            case .refundFlow, .binding:
                 return .none
 
             case .onDisappear:
@@ -211,6 +294,22 @@ struct JourneyDetailFeature {
         .ifLet(\.$refundFlow, action: \.refundFlow) {
             RefundFlowFeature()
         }
+    }
+
+    // Both write to the journey at once, so that the screens follow, and save
+    // it in the background, like the dismissal of the banner.
+
+    private func saveClaim(requestedAt: Date?, receivedAt: Date?, in state: State) -> Effect<Action> {
+        guard let id = state.journey.id else { return .none }
+        state.journey.refundRequestedAt = requestedAt
+        state.journey.refundReceivedAt = receivedAt
+        return .run { _ in await dataController.saveRefundClaim(id, requestedAt, receivedAt) }
+    }
+
+    private func saveBookingReference(_ reference: String?, in state: State) -> Effect<Action> {
+        guard let id = state.journey.id else { return .none }
+        state.journey.bookingReference = reference
+        return .run { _ in await dataController.saveBookingReference(id, reference) }
     }
 }
 
