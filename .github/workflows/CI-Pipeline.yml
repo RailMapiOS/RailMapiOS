@@ -12,13 +12,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # On Linux, in SwiftLint's own image: it needs no Xcode, starts in seconds,
+  # and keeps reporting when no macOS runner can be had.
   lint:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    container: ghcr.io/realm/swiftlint:latest
     steps:
       - uses: actions/checkout@v4
-      - uses: cirruslabs/swiftlint-action@v1
-        with:
-          version: latest
+      - run: swiftlint lint --reporter github-actions-logging
 
   # Build and unit tests in ONE job. They used to be two, with the second
   # reading the first one's DerivedData path — but each job gets a fresh
