@@ -19,6 +19,7 @@ struct DataControllerClient {
     var deleteAllJourneys: @Sendable () async -> Void
     var saveRouteShape: @Sendable (_ journeyID: UUID, _ coordinates: [CLLocationCoordinate2D], _ source: String) async -> Void
     var setRefundBannerDismissed: @Sendable (_ journeyID: UUID, _ dismissed: Bool) async -> Void
+    var saveRealtimeOutcome: @Sendable (_ journeyID: UUID, _ arrivalDelaySeconds: Int?, _ isCancelled: Bool) async -> Void
     var getModelContainer: @Sendable () -> ModelContainer? = { nil }
 }
 
@@ -44,6 +45,15 @@ extension DataControllerClient: DependencyKey {
         },
         setRefundBannerDismissed: { journeyID, dismissed in
             await MainActor.run { shared?.setRefundBannerDismissed(journeyID: journeyID, dismissed: dismissed) }
+        },
+        saveRealtimeOutcome: { journeyID, arrivalDelaySeconds, isCancelled in
+            await MainActor.run {
+                shared?.saveRealtimeOutcome(
+                    journeyID: journeyID,
+                    arrivalDelaySeconds: arrivalDelaySeconds,
+                    isCancelled: isCancelled
+                )
+            }
         },
         getModelContainer: { shared?.modelContainer }
     )

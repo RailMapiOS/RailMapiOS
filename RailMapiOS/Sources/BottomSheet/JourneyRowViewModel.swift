@@ -195,13 +195,24 @@ final class SearchJourneyDataSource: JourneyRowDataSource {
 
     // MARK: - Private
 
+    /// What a search row shows for each end of the trip. A struct rather than
+    /// the six-member tuple it replaces, which SwiftLint's `large_tuple`
+    /// rejects as an error.
+    private struct ResolvedStations {
+        let departureName: String
+        let departureTime: String
+        let departureColor: Color
+        let arrivalName: String
+        let arrivalTime: String
+        let arrivalColor: Color
+    }
+
     private static func resolveStations(
         journey: VehicleJourney,
         departureStationID: String?,
         arrivalStationID: String?,
         formatter: DateFormatterServiceProtocol
-    ) -> (departureName: String, departureTime: String, departureColor: Color,
-          arrivalName: String, arrivalTime: String, arrivalColor: Color) {
+    ) -> ResolvedStations {
 
         let depStop: StopTime?
         let depColor: Color
@@ -225,7 +236,7 @@ final class SearchJourneyDataSource: JourneyRowDataSource {
             arrColor = .secondary
         }
 
-        return (
+        return ResolvedStations(
             departureName: depStop?.stopPoint.name ?? "N/A",
             departureTime: formatter.formattedHour(from: depStop?.departureTime ?? ""),
             departureColor: depColor,

@@ -308,7 +308,13 @@ struct BottomSheetFeature {
 
             case .journeyTapped(let journey):
                 guard let journeyID = journey.id else { return .none }
-                state.path.append(.journeyDetail(JourneyDetailFeature.State(journey: journey)))
+                // Open with what is already known — live, or recorded on an
+                // earlier run — rather than blank until the detail's own fetch
+                // returns (which, for a finished trip, it never usefully does).
+                state.path.append(.journeyDetail(JourneyDetailFeature.State(
+                    journey: journey,
+                    realtimeStatus: state.realtimeUpdates[journeyID] ?? journey.persistedRealtimeStatus
+                )))
                 return .none
 
             case .journeyDeleted(let journey):

@@ -51,6 +51,27 @@ struct RealtimeStatus: Equatable, Sendable {
         coordEqual(lhs.vehicleCoordinate, rhs.vehicleCoordinate)
     }
 
+    /// Fills what this snapshot does not know from an earlier one.
+    ///
+    /// A poll can come back with less than the previous one: the operator drops
+    /// a stop from `stop_time_update` once the train has passed it, and drops
+    /// the whole trip shortly after arrival. Taking each snapshot at face value
+    /// made a 40-minute delay vanish the moment the train arrived.
+    ///
+    /// Only "unknown" is filled — a reported value always wins, including a
+    /// delay of 0 after a train has made up its time. Cancellation is carried
+    /// over only when this snapshot has no trip update at all, since a trip
+    /// update that is present and not cancelled means the train does run.
+    func carryingForward(_ earlier: RealtimeStatus?) -> RealtimeStatus {
+        guard let earlier, earlier.tripID == tripID else { return self }
+        var merged = self
+        if merged.arrivalDelaySeconds == nil { merged.arrivalDelaySeconds = earlier.arrivalDelaySeconds }
+        if merged.departureDelaySeconds == nil { merged.departureDelaySeconds = earlier.departureDelaySeconds }
+        if merged.departurePlatform == nil { merged.departurePlatform = earlier.departurePlatform }
+        if merged.stopUpdates.isEmpty, !merged.isCancelled { merged.isCancelled = earlier.isCancelled }
+        return merged
+    }
+
     private static func coordEqual(_ a: CLLocationCoordinate2D?, _ b: CLLocationCoordinate2D?) -> Bool {
         switch (a, b) {
         case (nil, nil): return true

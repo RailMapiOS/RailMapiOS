@@ -89,6 +89,15 @@ final class DataService {
         save()
     }
 
+    /// Persists the last delay / cancellation the real-time feed reported for
+    /// a journey, so it outlives both the feed entry and the process.
+    /// No-op (and no disk write) when the values are already stored.
+    func saveRealtimeOutcome(journeyID: UUID, arrivalDelaySeconds: Int?, isCancelled: Bool) {
+        guard let journey = loadJourneys().first(where: { $0.id == journeyID }) else { return }
+        guard journey.recordRealtimeOutcome(arrivalDelaySeconds: arrivalDelaySeconds, isCancelled: isCancelled) else { return }
+        save()
+    }
+
     // MARK: - Private
 
     private func save() {
