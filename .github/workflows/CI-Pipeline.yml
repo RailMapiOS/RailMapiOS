@@ -98,9 +98,25 @@ jobs:
             -only-testing:RailMapiOSTests \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/Tests.xcresult" \
             -skipMacroValidation \
             -skipPackagePluginValidation \
             CODE_SIGNING_ALLOWED=NO | "${format[@]}"
+
+      # The quiet run above prints no totals, so read them from the result
+      # bundle. A run that executed no test at all is a failure, not a pass.
+      - name: Résumé des tests
+        if: always()
+        run: |
+          bundle="$RUNNER_TEMP/Tests.xcresult"
+          if [ ! -d "$bundle" ]; then
+            echo "No test result: the build did not get as far as testing." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          summary=$(xcrun xcresulttool get test-results summary --path "$bundle")
+          line=$(echo "$summary" | jq -r '"\(.result): \(.totalTestCount) tests, \(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped"')
+          echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$(echo "$summary" | jq -r '.totalTestCount')" -gt 0 ]
 
   # UI tests are not run here: `AddJourneyUITests` has its network stubbing
   # commented out, so it needs a live backend on 127.0.0.1:8080. Bring the job
