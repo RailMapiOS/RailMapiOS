@@ -83,33 +83,28 @@ struct RefundBanner: View {
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            // Reveal layer behind the banner — visible only while swiping.
-            HStack {
-                Spacer()
-                Image(systemName: "trash.fill")
-                    .foregroundStyle(.white)
-                    .padding(.trailing, 24)
-            }
-            .frame(maxHeight: .infinity)
-            .background(.red, in: RoundedRectangle(cornerRadius: 18))
-            .opacity(Double(min(1, abs(dragOffset) / 80)))
+            // Reveal layer, only as wide as the space the banner leaves: the
+            // material would let the red through.
+            Image(systemName: "trash.fill")
+                .foregroundStyle(.white)
+                .frame(width: max(0, -dragOffset - 8))
+                .frame(maxHeight: .infinity)
+                .background(.red, in: RoundedRectangle(cornerRadius: 18))
+                .opacity(Double(min(1, abs(dragOffset) / 80)))
 
             // The banner itself.
             Button(action: onTap) {
                 HStack(spacing: 12) {
                     Image(systemName: iconName)
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 36, height: 36)
-                        .background(accentColor.gradient, in: RoundedRectangle(cornerRadius: 10))
+                        .font(.title3)
+                        .foregroundStyle(accentColor)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(titleText)
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
+                            .font(.headline)
                             .foregroundStyle(.primary)
                         Text(verbatim: subtitleText)
-                            .font(.caption)
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                     }
@@ -120,27 +115,24 @@ struct RefundBanner: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tertiary)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 18)
-                        .strokeBorder(accentColor.opacity(0.5), lineWidth: 1)
-                }
+                .padding(14)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
             }
             .buttonStyle(.plain)
             .offset(x: dragOffset)
+            // A UIKit pan cancels the touch of the button, which would otherwise
+            // take the swipe for a tap.
             .gesture(
-                DragGesture(minimumDistance: 12, coordinateSpace: .local)
-                    .onChanged { value in
+                LeftwardPan(
+                    onChanged: { translation in
                         // Only allow leftward drag; resist past-threshold (rubber band).
-                        let raw = min(0, value.translation.width)
+                        let raw = min(0, translation)
                         dragOffset = raw < Self.dismissThreshold
                             ? Self.dismissThreshold + (raw - Self.dismissThreshold) / 3
                             : raw
-                    }
-                    .onEnded { value in
-                        if value.translation.width < Self.dismissThreshold {
+                    },
+                    onEnded: { translation in
+                        if translation < Self.dismissThreshold {
                             commitDismissal()
                         } else {
                             withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
@@ -148,6 +140,7 @@ struct RefundBanner: View {
                             }
                         }
                     }
+                )
             )
             .accessibilityHint(Text(accessibilityHintText))
             .accessibilityAction(named: Text("Dismiss"), commitDismissal)
@@ -198,6 +191,42 @@ struct RefundBanner: View {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             onDismiss()
+        }
+    }
+}
+
+/// A pan that only starts to the left. A `DragGesture` would also catch vertical
+/// drags, and keep the screen from scrolling when they start on the banner.
+private struct LeftwardPan: UIGestureRecognizerRepresentable {
+    /// Named here because the API models have a `Context` of their own.
+    typealias Context = UIGestureRecognizerRepresentableContext<Self>
+
+    let onChanged: (CGFloat) -> Void
+    /// Gets 0 when the gesture is interrupted.
+    let onEnded: (CGFloat) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let recognizer = UIPanGestureRecognizer()
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        let translation = recognizer.translation(in: recognizer.view).x
+        switch recognizer.state {
+        case .began, .changed: onChanged(translation)
+        case .ended: onEnded(translation)
+        case .cancelled, .failed: onEnded(0)
+        default: break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let velocity = (recognizer as? UIPanGestureRecognizer)?.velocity(in: recognizer.view) else { return false }
+            return velocity.x < 0 && abs(velocity.x) > abs(velocity.y)
         }
     }
 }

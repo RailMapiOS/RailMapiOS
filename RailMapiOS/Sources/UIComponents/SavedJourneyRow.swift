@@ -83,7 +83,8 @@ struct SavedJourneyRow: View {
     }
 
     private var status: JourneyStatus {
-        SavedJourneyDataSource.deriveStatus(startDate: journey.startDate, endDate: journey.endDate)
+        if realtimeStatus?.isCancelled == true { return .cancelled }
+        return SavedJourneyDataSource.deriveStatus(startDate: journey.startDate, endDate: journey.endDate)
     }
 
     /// Relative date: "Aujourd'hui", "Demain", "Hier", or "Lun 28 avr".
@@ -126,6 +127,13 @@ struct SavedJourneyRow: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer()
+            if realtimeStatus?.isCancelled != true, arrivalDelayMinutes > 0 {
+                Text(verbatim: "+\(DelayInfo.format(minutes: arrivalDelayMinutes))")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.orange)
+                    .fixedSize()
+            }
             JourneyStatusBadge(status: status)
         }
     }
