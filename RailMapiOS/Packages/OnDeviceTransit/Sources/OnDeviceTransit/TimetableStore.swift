@@ -114,6 +114,8 @@ public actor TimetableStore {
     private func fetch(_ source: TimetableSource, knownVersion: Version?, onlyOverWiFi: Bool = false) async throws -> Timetable? {
         var request = URLRequest(url: source.url, cachePolicy: .reloadIgnoringLocalCacheData)
         // Neither mobile data, nor the hotspot of a phone, nor Low Data Mode.
+        // iOS does not call all mobile data expensive: it depends on the plan.
+        request.allowsCellularAccess = !onlyOverWiFi
         request.allowsExpensiveNetworkAccess = !onlyOverWiFi
         request.allowsConstrainedNetworkAccess = !onlyOverWiFi
         request.setValue(knownVersion?.etag, forHTTPHeaderField: "If-None-Match")

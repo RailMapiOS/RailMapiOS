@@ -188,7 +188,9 @@ import Testing
         #expect(try await search() == 2)
         clock.advance(hours: 0.1)
         #expect(try await search() == 3)
-        #expect(await server.requests.allSatisfy { $0.allowsExpensiveNetworkAccess == $0.allowsConstrainedNetworkAccess })
+        #expect(await server.requests.allSatisfy {
+            $0.allowsExpensiveNetworkAccess == $0.allowsCellularAccess && $0.allowsConstrainedNetworkAccess == $0.allowsCellularAccess
+        })
         #expect(try await !store.timetable(for: .sample).trips(number: "6123", today: .day("2026-12-28")).isEmpty)
 
         // A week after the last check.
@@ -281,9 +283,9 @@ actor Server {
 
     private func answer(_ request: URLRequest) throws -> (URL, URLResponse) {
         requests.append(request)
-        if isOnMobileData, !request.allowsExpensiveNetworkAccess {
+        if isOnMobileData, !request.allowsCellularAccess {
             // As the system does.
-            let reason = URLError.NetworkUnavailableReason.expensive.rawValue
+            let reason = URLError.NetworkUnavailableReason.cellular.rawValue
             throw URLError(.notConnectedToInternet, userInfo: [NSURLErrorNetworkUnavailableReasonKey: reason])
         }
         var status = request.value(forHTTPHeaderField: "If-None-Match") == version ? 304 : 200
