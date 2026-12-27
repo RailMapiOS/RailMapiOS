@@ -1,10 +1,10 @@
 name: SwiftLint Check
 on: [push]
 jobs:
+  # On Linux, in SwiftLint's own image: it needs no Xcode and starts in seconds.
   lint:
-    runs-on: macOS-latest
+    runs-on: ubuntu-latest
+    container: ghcr.io/realm/swiftlint:latest
     steps:
       - uses: actions/checkout@v4
-      - uses: cirruslabs/swiftlint-action@v1
-        with:
-          version: latest
+      - run: swiftlint lint --reporter github-actions-logging
