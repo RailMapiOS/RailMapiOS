@@ -88,7 +88,9 @@ struct JourneyDetailView: View {
                 // Refund eligibility banner — shown right under the delay
                 // banner when the user's arrival delay crosses the operator's
                 // compensation threshold (e.g. 30 min for SNCF G30).
-                if let eligibility = store.claimEligibility,
+                // Gone once claimed, so that nobody claims twice.
+                if !store.journey.hasRefundClaim,
+                   let eligibility = store.claimEligibility,
                    let contact = store.operatorContact {
                     RefundBanner(
                         eligibility: eligibility,
@@ -98,6 +100,16 @@ struct JourneyDetailView: View {
                         onDismiss: { store.send(.refundBannerDismissed) }
                     )
                     .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+
+                if store.state.showsRefundClaim(at: Date()) {
+                    RefundClaimCard(
+                        journey: store.journey,
+                        eligibility: store.claimEligibility,
+                        isAutomatic: store.claimRules?.isAutomaticCompensation ?? false,
+                        onRequested: { store.send(.refundRequestedChanged($0)) },
+                        onReceived: { store.send(.refundReceivedChanged($0)) }
+                    )
                 }
 
                 heroCard
@@ -134,6 +146,9 @@ struct JourneyDetailView: View {
         .onDisappear { store.send(.onDisappear) }
         .fullScreenCover(item: $store.scope(state: \.refundFlow, action: \.refundFlow)) { refundStore in
             RefundFlowView(store: refundStore)
+        }
+        .bookingReferenceAlert(isPresented: $store.isEditingBookingReference, text: $store.bookingReferenceDraft) {
+            store.send(.bookingReferenceSaved)
         }
     }
 
@@ -240,8 +255,13 @@ struct JourneyDetailView: View {
 
     private var bookingCard: some View {
         cardSection(title: "Booking") {
-            infoRow(icon: "ticket.fill", color: .pink, label: "Booking reference",
-                    valueText: Text("Not provided"), valueDimmed: true)
+            Button { store.send(.bookingReferenceTapped) } label: {
+                infoRow(icon: "ticket.fill", color: .pink, label: "Booking reference",
+                        valueText: store.journey.bookingReference.map { Text(verbatim: $0) } ?? Text("Add"),
+                        valueDimmed: store.journey.bookingReference == nil)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             Divider().padding(.leading, 56).opacity(0.5)
             infoRow(icon: "carseat.right.fill", color: .teal, label: "Seat",
                     valueText: Text("Not provided"), valueDimmed: true)

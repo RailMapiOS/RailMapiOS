@@ -33,6 +33,8 @@ struct BottomSheetView: View {
                 DatePickerView(store: dateStore)
             case .confirmation(let confirmStore):
                 ConfirmationView(store: confirmStore)
+            case .refunds(let refundsStore):
+                RefundListView(store: refundsStore)
             }
         }
         .accessibilityIdentifier(AccessibilityID.BottomSheetView.navigationStack)
@@ -178,6 +180,8 @@ struct BottomSheetView: View {
                 EmptyListJourneyView(compact: store.isCompact)
             } else {
                 List {
+                    if !store.refunds.isEmpty { refundsRow }
+
                     // 1) Active — currently in transit, on time
                     if !store.activeJourneys.isEmpty {
                         Section {
@@ -219,6 +223,36 @@ struct BottomSheetView: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// Opens the refunds screen. Says how many are left to claim.
+    private var refundsRow: some View {
+        let toClaim = store.refunds.filter { $0.status == .toRequest }.count
+        return Button { store.send(.refundsTapped) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "eurosign.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.green)
+                Text("Refunds")
+                    .font(.headline)
+                Spacer()
+                if toClaim > 0 {
+                    Text("\(toClaim) to claim")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(14)
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
     }
 
     /// Derives the badge to overlay on a row from its realtime status.

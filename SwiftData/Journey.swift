@@ -35,6 +35,21 @@ import CoreLocation
     /// swipe-to-delete. Persisted so we don't re-show it on each open.
     var refundBannerDismissed: Bool? = false
 
+    // MARK: - Refund claim
+    //
+    // Typed or ticked by the user, never sent to RailMapAPI.
+
+    /// Booking reference (PNR) of the ticket, as `BookingReference.normalized`
+    /// returns it.
+    var bookingReference: String?
+
+    /// When the user said they sent their claim. Always nil for operators that
+    /// pay without being asked (OUIGO).
+    var refundRequestedAt: Date?
+
+    /// When the user said the money arrived.
+    var refundReceivedAt: Date?
+
     // MARK: - Last known real-time outcome
     //
     // GTFS-RT only describes trains that are running: once a trip has arrived

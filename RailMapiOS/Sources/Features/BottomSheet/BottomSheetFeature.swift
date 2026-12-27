@@ -19,6 +19,7 @@ struct BottomSheetFeature {
         case stationPicker(StationPickerFeature)
         case datePicker(DatePickerFeature)
         case confirmation(ConfirmationFeature)
+        case refunds(RefundListFeature)
     }
 
     // MARK: - State
@@ -97,6 +98,11 @@ struct BottomSheetFeature {
                 .sorted(by: byStartDateDescending)
         }
 
+        /// Refunds to claim or claimed, for the row that opens their screen.
+        var refunds: [RefundableJourney] {
+            RefundableJourney.list(from: allJourneys, realtimeUpdates: realtimeUpdates, now: Date())
+        }
+
         // MARK: Helpers
 
         /// True when the journey has any positive arrival delay or is
@@ -135,7 +141,7 @@ struct BottomSheetFeature {
             return path.contains { element in
                 switch element {
                 case .departures, .stationPicker, .datePicker, .confirmation: return true
-                case .journeyDetail: return false
+                case .journeyDetail, .refunds: return false
                 }
             }
         }
@@ -186,6 +192,7 @@ struct BottomSheetFeature {
         case journeysUpdated([Journey])
         case journeyTapped(Journey)
         case journeyDeleted(Journey)
+        case refundsTapped
 
         // Sheet
         case sheetSizeChanged(PresentationDetent)
@@ -213,6 +220,8 @@ struct BottomSheetFeature {
     @Dependency(\.dataControllerClient) var dataController
     @Dependency(\.trainIdentifierParser) var trainParser
     @Dependency(\.searchResultsClient) var searchResultsClient
+
+    @Dependency(\.date.now) var now
 
     private enum CancelID { case search }
 
@@ -360,6 +369,17 @@ struct BottomSheetFeature {
                 return .run { _ in
                     await dataController.deleteJourney(journeyID)
                 }
+
+            case .refundsTapped:
+                state.path.append(.refunds(RefundListFeature.State(
+                    journeys: state.allJourneys,
+                    realtimeUpdates: state.realtimeUpdates,
+                    now: now
+                )))
+                return .none
+
+            case .path(.element(_, action: .refunds(.delegate(.journeyPicked(let journey))))):
+                return .send(.journeyTapped(journey))
 
             // MARK: Sheet
 
