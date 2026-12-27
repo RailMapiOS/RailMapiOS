@@ -26,8 +26,16 @@ struct MapKitView: UIViewRepresentable {
     // MARK: - UIViewRepresentable
 
     func makeUIView(context: UIViewRepresentableContext<MapKitView>) -> MKMapView {
-        let mapView = MKMapView()
+        let mapView = LayoutReportingMapView()
         mapView.delegate = context.coordinator
+        // The first `updateUIView` runs before the map has been laid out, so a
+        // camera fit requested there lands on a zero-sized view and is silently
+        // dropped. Replaying it on the first real layout is what keeps the map
+        // framed on the journeys instead of stuck at MapKit's default region.
+        mapView.onLayout = { [weak mapView, weak coordinator = context.coordinator] in
+            guard let mapView, let coordinator else { return }
+            coordinator.flushPendingCamera(on: mapView)
+        }
         mapView.showsCompass = true
         mapView.showsScale = true
         mapView.showsUserLocation = false
@@ -47,21 +55,38 @@ struct MapKitView: UIViewRepresentable {
         // Update camera if trigger changed
         if context.coordinator.lastCameraTrigger != cameraTrigger {
             context.coordinator.lastCameraTrigger = cameraTrigger
-            applyCamera(to: mapView)
+            requestCamera(on: mapView, coordinator: context.coordinator)
         }
+    }
+
+    /// Hands the map back empty before SwiftUI lets it go.
+    ///
+    /// `MKAnnotationManager.dealloc` walks its quad-trie and calls
+    /// `removeObserver:forKeyPath:` on every annotation it still holds. A
+    /// crash report from 1.0 (1) died exactly there, at window teardown, on an
+    /// annotation MapKit no longer considered itself an observer of. Emptying
+    /// the map first means that walk has nothing of ours left to visit, so the
+    /// teardown cannot raise whatever state it disagrees with us about.
+    static func dismantleUIView(_ mapView: MKMapView, coordinator: Coordinator) {
+        (mapView as? LayoutReportingMapView)?.onLayout = nil
+        mapView.delegate = nil
+        coordinator.detach(from: mapView)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     // MARK: - Camera
 
-    private func applyCamera(to mapView: MKMapView) {
-        let coords: [CLLocationCoordinate2D]
+    private func requestCamera(on mapView: MKMapView, coordinator: Coordinator) {
+        let candidates: [CLLocationCoordinate2D]
         if let selected = selectedRoute, !selected.stopCoordinates.isEmpty {
-            coords = selected.stopCoordinates
+            candidates = selected.stopCoordinates
         } else {
-            coords = routes.flatMap(\.stopCoordinates)
+            candidates = routes.flatMap(\.stopCoordinates)
         }
+        // Drop anything MapKit would refuse: one bad coordinate stretches the
+        // bounding box across the planet and the framing is lost.
+        let coords = candidates.filter { CLLocationCoordinate2DIsValid($0) }
         guard !coords.isEmpty else { return }
 
         // Build a tight bounding rect from the coords and let MapKit fit it
@@ -74,6 +99,11 @@ struct MapKitView: UIViewRepresentable {
             }
         guard !rect.isNull else { return }
 
+        // A single stop — or several that resolved to the same point — makes a
+        // zero-sized rect. `setVisibleMapRect` cannot fit that and lands on an
+        // arbitrary zoom, so give it a real neighbourhood to frame instead.
+        let fitted = rect.isEmpty ? Self.neighbourhood(around: rect.origin) : rect
+
         let horizontalPadding: CGFloat = selectedRoute == nil ? 24 : 32
         let topPadding: CGFloat = 48
         let edgePadding = UIEdgeInsets(
@@ -83,7 +113,19 @@ struct MapKitView: UIViewRepresentable {
             right: horizontalPadding
         )
 
-        mapView.setVisibleMapRect(rect, edgePadding: edgePadding, animated: true)
+        coordinator.setCamera(rect: fitted, edgePadding: edgePadding, on: mapView)
+    }
+
+    /// A ~2 km square centred on `point`, used when the bounding box collapses
+    /// to a single location.
+    private static func neighbourhood(around point: MKMapPoint) -> MKMapRect {
+        let side = 2_000 * MKMapPointsPerMeterAtLatitude(point.coordinate.latitude)
+        return MKMapRect(
+            x: point.x - side / 2,
+            y: point.y - side / 2,
+            width: side,
+            height: side
+        )
     }
 
     // MARK: - Coordinator
@@ -91,31 +133,111 @@ struct MapKitView: UIViewRepresentable {
     final class Coordinator: NSObject, MKMapViewDelegate {
         var lastCameraTrigger: Int = -1
 
-        /// Per-polyline render metadata — which route it belongs to, and whether it
-        /// represents the already-travelled portion (rendered in grey).
-        struct PolylineMeta {
-            let route: TrainRoute
-            let isPast: Bool
+        // MARK: Camera
+
+        /// A fit requested while the map still had no size. Replayed by
+        /// `flushPendingCamera(on:)` on the first layout that gives it one.
+        private var pendingCamera: (rect: MKMapRect, edgePadding: UIEdgeInsets)?
+
+        func setCamera(rect: MKMapRect, edgePadding: UIEdgeInsets, on mapView: MKMapView) {
+            guard canFit(edgePadding, in: mapView) else {
+                pendingCamera = (rect, edgePadding)
+                return
+            }
+            pendingCamera = nil
+            mapView.setVisibleMapRect(rect, edgePadding: edgePadding, animated: true)
         }
-        private var polylineRoutes: [ObjectIdentifier: PolylineMeta] = [:]
+
+        func flushPendingCamera(on mapView: MKMapView) {
+            guard let pending = pendingCamera, canFit(pending.edgePadding, in: mapView) else { return }
+            pendingCamera = nil
+            // Not animated: this is the initial framing, not a change the user
+            // is watching happen.
+            mapView.setVisibleMapRect(pending.rect, edgePadding: pending.edgePadding, animated: false)
+        }
+
+        /// The map must be laid out *and* leave room once the paddings are
+        /// subtracted, otherwise `setVisibleMapRect` produces an arbitrary zoom.
+        private func canFit(_ edgePadding: UIEdgeInsets, in mapView: MKMapView) -> Bool {
+            let size = mapView.bounds.size
+            return size.width - edgePadding.left - edgePadding.right > 0
+                && size.height - edgePadding.top - edgePadding.bottom > 0
+        }
+
         /// Selection state, used by the renderer.
         private var selectedRouteID: UUID?
         /// Live vehicle annotations, indexed by journey ID — updated in place.
         private var vehicleAnnotations: [UUID: VehicleAnnotation] = [:]
 
+        // MARK: Route overlays
+        //
+        // Two `MKPolyline`s per route — travelled (grey) and remaining (operator
+        // colour) — rendered by `MKPolylineRenderer`, which re-strokes as vectors
+        // at every zoom level. An `MKGradientPolylineRenderer` painting a single
+        // persistent line was tried here to avoid rebuilding on each tick: it
+        // does not re-rasterise on zoom, so the track turned into thick pixelated
+        // strokes as soon as the user zoomed in. Crispness wins.
+        //
+        // Instead the rebuild is *gated*: it only happens when the shape changes,
+        // when the selection changes, or when the cut has travelled far enough on
+        // screen to be visible. That keeps the previous per-tick teardown — which
+        // is what made the marker stutter — without touching how it is drawn.
+
+        /// Per-polyline render metadata — which route it belongs to, and whether
+        /// it represents the already-travelled portion (rendered in grey).
+        struct PolylineMeta {
+            let route: TrainRoute
+            let isPast: Bool
+        }
+        private var polylineRoutes: [ObjectIdentifier: PolylineMeta] = [:]
+        /// The overlays currently on the map for each route.
+        private var routeOverlays: [UUID: [MKPolyline]] = [:]
+        /// What each route's overlays were built for. Rebuilt when this changes.
+        private var routeBuildKeys: [UUID: RouteBuildKey] = [:]
+        /// Where the travelled/remaining cut sat when the overlays were last
+        /// built, so movement can be measured in screen points.
+        private var routeCutCoordinates: [UUID: CLLocationCoordinate2D] = [:]
+        /// Route ids + selection the stop annotations were last built for.
+        private var stopAnnotationKey: [UUID: Bool] = [:]
+
+        /// Everything except the cut position: a change here always forces a
+        /// rebuild, whereas the cut is compared in screen space.
+        struct RouteBuildKey: Equatable {
+            let geometry: Int
+            let isSelected: Bool
+            let hasSelection: Bool
+            let hasMarker: Bool
+        }
+
+        /// Below this on-screen movement of the cut, rebuilding would redraw the
+        /// same picture. Being screen-space, it self-adjusts with zoom: rare
+        /// rebuilds with the whole route framed, finer ones when zoomed in.
+        private static let cutRebuildThreshold: CGFloat = 1.5
+
+        /// Empties the map and drops every cache, so nothing of ours is left in
+        /// MapKit's annotation manager when it is destroyed.
+        func detach(from mapView: MKMapView) {
+            for annotation in vehicleAnnotations.values {
+                mapView.removeAnnotation(annotation)
+            }
+            vehicleAnnotations.removeAll()
+            mapView.removeAnnotations(mapView.annotations.filter { $0 is StopAnnotation })
+            mapView.removeOverlays(mapView.overlays)
+
+            polylineRoutes.removeAll()
+            routeOverlays.removeAll()
+            routeBuildKeys.removeAll()
+            routeCutCoordinates.removeAll()
+            stopAnnotationKey.removeAll()
+        }
+
         // MARK: Sync overlays + annotations
 
         func sync(routes: [TrainRoute], selected: TrainRoute?, vehicles: [VehicleMarker], on mapView: MKMapView) {
             selectedRouteID = selected?.id
+            let drawable = routes.filter { $0.routeCoordinates.count >= 2 }
 
-            // Replace polylines + stop annotations only — DO NOT touch vehicle annotations
-            // (they are managed separately by syncVehicles to keep their identity across ticks).
-            mapView.removeOverlays(mapView.overlays)
-            let stopAnnotations = mapView.annotations.filter { $0 is StopAnnotation }
-            mapView.removeAnnotations(stopAnnotations)
-            polylineRoutes.removeAll()
-
-            // Index vehicle markers by route so we can split their polylines.
+            // Index vehicle markers by route so we know where to cut each line.
             let markerByRoute: [UUID: VehicleMarker] = Dictionary(
                 vehicles.compactMap { m -> (UUID, VehicleMarker)? in
                     guard let rid = m.routeID else { return nil }
@@ -124,33 +246,108 @@ struct MapKitView: UIViewRepresentable {
                 uniquingKeysWith: { first, _ in first }
             )
 
+            syncRouteOverlays(drawable, markerByRoute: markerByRoute, on: mapView)
+            syncStopAnnotations(drawable, selected: selected, on: mapView)
+        }
+
+        private func syncRouteOverlays(
+            _ routes: [TrainRoute],
+            markerByRoute: [UUID: VehicleMarker],
+            on mapView: MKMapView
+        ) {
+            let wanted = Set(routes.map(\.id))
+            for (id, overlays) in routeOverlays where !wanted.contains(id) {
+                remove(overlays, for: id, from: mapView)
+            }
+
             for route in routes {
-                guard route.routeCoordinates.count >= 2 else { continue }
+                let snap = markerByRoute[route.id].flatMap {
+                    BearingMath.snap(point: $0.coordinate, to: route.routeCoordinates)
+                }
 
-                // If a vehicle is on this route, split the polyline at its snapped
-                // position: past = grey, remaining = colored. Otherwise render whole.
-                if let marker = markerByRoute[route.id],
-                   let snap = BearingMath.snap(point: marker.coordinate, to: route.routeCoordinates) {
+                var hasher = Hasher()
+                hasher.combine(route.routeCoordinates.count)
+                hasher.combine(route.routeCoordinates.last?.latitude ?? 0)
+                hasher.combine(route.routeCoordinates.last?.longitude ?? 0)
+                let key = RouteBuildKey(
+                    geometry: hasher.finalize(),
+                    isSelected: route.id == selectedRouteID,
+                    hasSelection: selectedRouteID != nil,
+                    hasMarker: snap != nil
+                )
+
+                if routeBuildKeys[route.id] == key, !cutMovedVisibly(snap, for: route.id, on: mapView) {
+                    continue
+                }
+
+                remove(routeOverlays[route.id] ?? [], for: route.id, from: mapView)
+                routeBuildKeys[route.id] = key
+                routeCutCoordinates[route.id] = snap?.point
+
+                var built: [MKPolyline] = []
+                if let snap {
                     let coords = route.routeCoordinates
-                    let pastCoords = Array(coords[0...snap.segmentIndex]) + [snap.point]
-                    let futureCoords = [snap.point] + Array(coords[(snap.segmentIndex + 1)...])
-
-                    if pastCoords.count >= 2 {
-                        let pastLine = MKPolyline(coordinates: pastCoords, count: pastCoords.count)
-                        polylineRoutes[ObjectIdentifier(pastLine)] = PolylineMeta(route: route, isPast: true)
-                        mapView.addOverlay(pastLine, level: .aboveRoads)
+                    let travelled = Array(coords[0...snap.segmentIndex]) + [snap.point]
+                    let remaining = [snap.point] + Array(coords[(snap.segmentIndex + 1)...])
+                    if travelled.count >= 2 {
+                        built.append(add(travelled, of: route, isPast: true, to: mapView))
                     }
-                    if futureCoords.count >= 2 {
-                        let futureLine = MKPolyline(coordinates: futureCoords, count: futureCoords.count)
-                        polylineRoutes[ObjectIdentifier(futureLine)] = PolylineMeta(route: route, isPast: false)
-                        mapView.addOverlay(futureLine, level: .aboveRoads)
+                    if remaining.count >= 2 {
+                        built.append(add(remaining, of: route, isPast: false, to: mapView))
                     }
                 } else {
-                    let polyline = MKPolyline(coordinates: route.routeCoordinates, count: route.routeCoordinates.count)
-                    polylineRoutes[ObjectIdentifier(polyline)] = PolylineMeta(route: route, isPast: false)
-                    mapView.addOverlay(polyline)
+                    built.append(add(route.routeCoordinates, of: route, isPast: false, to: mapView))
                 }
-                // Stop annotations
+                routeOverlays[route.id] = built
+            }
+        }
+
+        /// True when the cut has moved at least `cutRebuildThreshold` points on
+        /// screen since the overlays were built.
+        private func cutMovedVisibly(
+            _ snap: BearingMath.SnapResult?,
+            for routeID: UUID,
+            on mapView: MKMapView
+        ) -> Bool {
+            guard let new = snap?.point else { return false }
+            guard let old = routeCutCoordinates[routeID] else { return true }
+            let a = mapView.convert(old, toPointTo: mapView)
+            let b = mapView.convert(new, toPointTo: mapView)
+            return hypot(a.x - b.x, a.y - b.y) >= Self.cutRebuildThreshold
+        }
+
+        private func add(
+            _ coordinates: [CLLocationCoordinate2D],
+            of route: TrainRoute,
+            isPast: Bool,
+            to mapView: MKMapView
+        ) -> MKPolyline {
+            let polyline = MKPolyline(coordinates: coordinates, count: coordinates.count)
+            polylineRoutes[ObjectIdentifier(polyline)] = PolylineMeta(route: route, isPast: isPast)
+            mapView.addOverlay(polyline, level: .aboveRoads)
+            return polyline
+        }
+
+        private func remove(_ overlays: [MKPolyline], for routeID: UUID, from mapView: MKMapView) {
+            for overlay in overlays {
+                mapView.removeOverlay(overlay)
+                polylineRoutes[ObjectIdentifier(overlay)] = nil
+            }
+            routeOverlays[routeID] = nil
+            routeBuildKeys[routeID] = nil
+            routeCutCoordinates[routeID] = nil
+        }
+
+        /// Stop dots depend only on the routes and the selection, so they are
+        /// rebuilt when one of those changes — not on every position tick.
+        private func syncStopAnnotations(_ routes: [TrainRoute], selected: TrainRoute?, on mapView: MKMapView) {
+            let key = Dictionary(routes.map { ($0.id, $0.id == selected?.id) }, uniquingKeysWith: { first, _ in first })
+            guard key != stopAnnotationKey else { return }
+            stopAnnotationKey = key
+
+            mapView.removeAnnotations(mapView.annotations.filter { $0 is StopAnnotation })
+
+            for route in routes {
                 let isSelected = (selected?.id == route.id)
                 if let firstCoord = route.stopCoordinates.first {
                     mapView.addAnnotation(StopAnnotation(coordinate: firstCoord, route: route, kind: isSelected ? .endpointSelected : .endpoint))
@@ -158,9 +355,7 @@ struct MapKitView: UIViewRepresentable {
                 if let lastCoord = route.stopCoordinates.last, route.stopCoordinates.count > 1 {
                     mapView.addAnnotation(StopAnnotation(coordinate: lastCoord, route: route, kind: isSelected ? .endpointSelected : .endpoint))
                 }
-                // Intermediate stops
-                let intermediates = route.stopCoordinates.dropFirst().dropLast()
-                for coord in intermediates {
+                for coord in route.stopCoordinates.dropFirst().dropLast() {
                     mapView.addAnnotation(StopAnnotation(coordinate: coord, route: route, kind: .intermediate))
                 }
             }
@@ -177,10 +372,15 @@ struct MapKitView: UIViewRepresentable {
                 }
             }
             for marker in markers {
+                // MapKit silently ignores an annotation with an invalid
+                // coordinate — it never registers as its KVO observer, and the
+                // matching `removeAnnotation` later throws "not registered as
+                // an observer". Never hand it one.
+                guard CLLocationCoordinate2DIsValid(marker.coordinate) else { continue }
                 if let existing = vehicleAnnotations[marker.id] {
                     existing.update(coordinate: marker.coordinate, bearing: marker.bearing)
-                    if let view = mapView.view(for: existing) as? MKMarkerAnnotationView {
-                        Self.applyGlyphRotation(to: view, bearing: marker.bearing, mapHeading: mapView.camera.heading)
+                    if let view = mapView.view(for: existing) as? LocationPuckAnnotationView {
+                        view.setDirection(marker.bearing - mapView.camera.heading)
                     }
                 } else {
                     let annotation = VehicleAnnotation(marker: marker)
@@ -190,23 +390,21 @@ struct MapKitView: UIViewRepresentable {
             }
         }
 
-        /// Re-applies glyph rotation to every visible vehicle pin when the map's heading
-        /// changes — keeps the train glyph pointing in geographic direction while the
-        /// pin shape itself stays upright.
-        func refreshVehicleRotations(on mapView: MKMapView) {
-            for (_, annotation) in vehicleAnnotations {
-                if let view = mapView.view(for: annotation) as? MKMarkerAnnotationView {
-                    Self.applyGlyphRotation(to: view, bearing: annotation.bearing, mapHeading: mapView.camera.heading)
-                }
-            }
-        }
+        // MARK: Map rotation → arrow re-aim
 
-        /// Rotates only the glyph inside the native pin. Bearing is a compass azimuth
-        /// (0 = N, clockwise). We subtract `mapHeading` so the glyph stays tied to the
-        /// world, not the screen.
-        static func applyGlyphRotation(to view: MKMarkerAnnotationView, bearing: Double, mapHeading: Double) {
-            let radians = CGFloat((bearing - mapHeading) * .pi / 180)
-            view.glyphImage = trainGlyph(rotation: radians)
+        /// Last camera heading the arrows were aimed for, to skip no-op work.
+        private var lastHeading: CLLocationDirection = .nan
+
+        /// Fires continuously while the user rotates, so the arrows track the
+        /// gesture instead of snapping at the end. Cheap: one transform each.
+        func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
+            let heading = mapView.camera.heading
+            guard lastHeading.isNaN || abs(heading - lastHeading) > 0.5 else { return }
+            lastHeading = heading
+            for annotation in vehicleAnnotations.values {
+                guard let view = mapView.view(for: annotation) as? LocationPuckAnnotationView else { continue }
+                view.setDirection(annotation.bearing - heading)
+            }
         }
 
         // MARK: MKMapViewDelegate
@@ -218,8 +416,7 @@ struct MapKitView: UIViewRepresentable {
             }
             let renderer = MKPolylineRenderer(polyline: polyline)
             let isSelected = (meta.route.id == selectedRouteID)
-            let hasSelection = selectedRouteID != nil
-            let dimmed = hasSelection && !isSelected
+            let dimmed = selectedRouteID != nil && !isSelected
 
             let baseColor: UIColor = meta.isPast
                 ? UIColor.systemGray3
@@ -231,18 +428,17 @@ struct MapKitView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
-            // Vehicle marker: native pin (MKMarkerAnnotationView) with a rotating glyph.
-            // The pin shape stays upright; only the inner train icon turns to indicate heading.
+            // Live train: the GPS position dot from Maps, with a heading arrow
+            // pointing forward along the route.
             if let vehicle = annotation as? VehicleAnnotation {
                 let id = "vehicle"
-                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView)
-                    ?? MKMarkerAnnotationView(annotation: vehicle, reuseIdentifier: id)
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? LocationPuckAnnotationView)
+                    ?? LocationPuckAnnotationView(annotation: vehicle, reuseIdentifier: id)
                 view.annotation = vehicle
                 view.canShowCallout = false
-                view.markerTintColor = .systemBlue
                 view.displayPriority = .required
                 view.zPriority = MKAnnotationViewZPriority(rawValue: 1000)
-                Self.applyGlyphRotation(to: view, bearing: vehicle.bearing, mapHeading: mapView.camera.heading)
+                view.setDirection(vehicle.bearing - mapView.camera.heading)
                 return view
             }
 
@@ -280,52 +476,117 @@ struct MapKitView: UIViewRepresentable {
             return view
         }
 
-        // MARK: Map heading → marker rotation
+    }
+}
 
-        /// Last camera heading we reacted to. Used to skip no-op redraws.
-        private var lastHeading: CLLocationDirection = -1
+// MARK: - Location puck (live train)
 
-        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
-            let heading = mapView.camera.heading
-            guard abs(heading - lastHeading) > 0.5 else { return }
-            lastHeading = heading
-            refreshVehicleRotations(on: mapView)
+/// The GPS-position look from Maps: a blue disc with a white ring and a soft
+/// shadow, plus a heading arrow just outside the ring pointing the way the train
+/// is going along its route.
+///
+/// The arrow is a `CAShapeLayer` turned with a `CGAffineTransform`, not a UIImage
+/// re-rendered per angle as the old train glyph was — rotating is then free
+/// enough to follow the map's own rotation live.
+private final class LocationPuckAnnotationView: MKAnnotationView {
+    private static let dotDiameter: CGFloat = 22
+    /// Leaves room for the arrow all the way round, whatever the heading.
+    private static let boxSize: CGFloat = 46
+
+    private let dot = UIView()
+    /// Full-bounds container, so rotating it turns the arrow about the dot.
+    private let arrowContainer = UIView()
+    private var appliedRotation: CGFloat?
+
+    override init(annotation: (any MKAnnotation)?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        let box = Self.boxSize
+        frame = CGRect(x: 0, y: 0, width: box, height: box)
+        // Centred on the coordinate rather than pinned by a tip.
+        centerOffset = .zero
+        backgroundColor = .clear
+
+        arrowContainer.frame = bounds
+        arrowContainer.isUserInteractionEnabled = false
+        arrowContainer.layer.addSublayer(Self.makeArrow(in: bounds, dotDiameter: Self.dotDiameter))
+        addSubview(arrowContainer)
+
+        let dotSize = Self.dotDiameter
+        dot.frame = CGRect(
+            x: (box - dotSize) / 2,
+            y: (box - dotSize) / 2,
+            width: dotSize,
+            height: dotSize
+        )
+        dot.backgroundColor = .systemBlue
+        dot.layer.cornerRadius = dotSize / 2
+        dot.layer.borderWidth = 3
+        dot.layer.borderColor = UIColor.white.cgColor
+        dot.layer.shadowColor = UIColor.black.cgColor
+        dot.layer.shadowOpacity = 0.25
+        dot.layer.shadowOffset = CGSize(width: 0, height: 1)
+        dot.layer.shadowRadius = 3
+        addSubview(dot)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    /// Points the arrow at `degrees`, clockwise from straight up. Pass the
+    /// bearing already corrected for the map's heading so it stays tied to the
+    /// world; pass nil when there is no direction to show.
+    func setDirection(_ degrees: Double?) {
+        guard let degrees else {
+            arrowContainer.isHidden = true
+            return
         }
+        arrowContainer.isHidden = false
+        let rotation = CGFloat(degrees * .pi / 180)
+        // Below ~0.5° the arrow does not visibly move.
+        if let applied = appliedRotation, abs(applied - rotation) < 0.009 { return }
+        appliedRotation = rotation
+        arrowContainer.transform = CGAffineTransform(rotationAngle: rotation)
+    }
 
-        // MARK: - Train glyph (rotates inside the native pin)
+    /// A triangle sitting above the ring, tip outwards, drawn at angle zero
+    /// (north). Rotating the container swings it round the dot.
+    private static func makeArrow(in bounds: CGRect, dotDiameter: CGFloat) -> CAShapeLayer {
+        let centerX = bounds.midX
+        let width: CGFloat = 11
+        let height: CGFloat = 9
+        // Base sits clear of the ring, tip further out — overlapping the ring
+        // makes the arrow read as part of the dot instead of a direction.
+        let baseY = (bounds.height - dotDiameter) / 2 - 2
+        let tipY = baseY - height
 
-        /// Cache of rotated glyphs keyed by 5° buckets — keeps re-rendering cheap on
-        /// each frame even with many vehicles.
-        private static var glyphCache: [Int: UIImage] = [:]
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: centerX, y: tipY))
+        path.addLine(to: CGPoint(x: centerX - width / 2, y: baseY))
+        path.addLine(to: CGPoint(x: centerX + width / 2, y: baseY))
+        path.close()
 
-        /// Returns a train glyph rotated by `rotation` radians, sized to fit
-        /// `MKMarkerAnnotationView.glyphImage`. The base symbol's "front" faces right,
-        /// so we apply an extra -π/2 to align angle-0 with North (up).
-        static func trainGlyph(rotation: CGFloat) -> UIImage {
-            let bucket = Int((rotation * 180 / .pi).rounded() / 5) * 5
-            if let cached = glyphCache[bucket] { return cached }
+        let arrow = CAShapeLayer()
+        arrow.path = path.cgPath
+        arrow.fillColor = UIColor.systemBlue.cgColor
+        arrow.strokeColor = UIColor.white.cgColor
+        arrow.lineWidth = 1.5
+        arrow.lineJoin = .round
+        return arrow
+    }
+}
 
-            let size: CGFloat = 28
-            let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
-            let image = renderer.image { ctx in
-                let cg = ctx.cgContext
-                let cfg = UIImage.SymbolConfiguration(pointSize: 18, weight: .bold)
-                guard let glyph = UIImage(systemName: "train.side.front.car", withConfiguration: cfg)?
-                    .withTintColor(.white, renderingMode: .alwaysOriginal)
-                else { return }
-                cg.translateBy(x: size / 2, y: size / 2)
-                cg.rotate(by: rotation - .pi / 2)
-                let r = CGRect(
-                    x: -glyph.size.width / 2,
-                    y: -glyph.size.height / 2,
-                    width: glyph.size.width,
-                    height: glyph.size.height
-                )
-                glyph.draw(in: r)
-            }
-            glyphCache[bucket] = image
-            return image
-        }
+// MARK: - Map view reporting its layout
+
+/// `MKMapView` that tells the coordinator when it gets laid out, so a camera
+/// fit requested before the view had a size can be applied instead of lost.
+private final class LayoutReportingMapView: MKMapView {
+    var onLayout: (() -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?()
     }
 }
 
@@ -349,6 +610,8 @@ private final class StopAnnotation: NSObject, MKAnnotation {
 final class VehicleAnnotation: NSObject, MKAnnotation {
     let id: UUID
     @objc dynamic var coordinate: CLLocationCoordinate2D
+    /// Compass azimuth of travel, kept here so the heading arrow can be restored
+    /// after view reuse and re-aimed when the map itself rotates.
     var bearing: Double
 
     init(marker: VehicleMarker) {
@@ -357,22 +620,30 @@ final class VehicleAnnotation: NSObject, MKAnnotation {
         self.bearing = marker.bearing
     }
 
-    /// Updates position + heading in place. The KVO change triggers MapKit's
-    /// implicit Core Animation on the annotation view's position; we wrap it in
-    /// a CATransaction with linear timing matching the tick interval so the
+    /// Updates the position in place. The KVO change triggers MapKit's implicit
+    /// Core Animation on the annotation view's position; we wrap it in a
+    /// CATransaction with linear timing matching the tick interval so the
     /// marker glides continuously between updates instead of snapping.
+    ///
+    /// `coordinate` is `@objc dynamic`, so assigning to it already emits the
+    /// KVO will/did pair MapKit listens for. The explicit
+    /// `willChangeValue`/`didChangeValue` that used to wrap this assignment
+    /// nested a second pair inside the automatic one, which is a documented way
+    /// to desynchronise an observer's bookkeeping — `MKAnnotationManager` then
+    /// tried to deregister itself from an annotation it no longer considered
+    /// observed and threw "not registered as an observer".
     func update(coordinate: CLLocationCoordinate2D, bearing: Double) {
+        guard CLLocationCoordinate2DIsValid(coordinate) else { return }
+        self.bearing = bearing
         CATransaction.begin()
         CATransaction.setAnimationDuration(VehicleAnnotation.animationDuration)
         CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear))
-        self.willChangeValue(forKey: "coordinate")
         self.coordinate = coordinate
-        self.didChangeValue(forKey: "coordinate")
-        self.bearing = bearing
         CATransaction.commit()
     }
 
     /// Matches `AppFeature.markersTickInterval` so each animation finishes right
-    /// as the next position arrives — no gaps, no overshoot.
-    static let animationDuration: CFTimeInterval = 1.0
+    /// as the next position arrives — no gaps, no overshoot. Changing one
+    /// without the other either stalls the marker or makes it jump.
+    static let animationDuration: CFTimeInterval = 0.2
 }

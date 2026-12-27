@@ -6,106 +6,118 @@ on:
   push:
     branches: [dev, main]
 
+# A new push to the same branch or PR makes the previous run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  # On Linux, in SwiftLint's own image: it needs no Xcode, starts in seconds,
+  # and keeps reporting when no macOS runner can be had.
   lint:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    container: ghcr.io/realm/swiftlint:latest
     steps:
       - uses: actions/checkout@v4
-      - uses: cirruslabs/swiftlint-action@v1
-        with:
-          version: latest
+      - run: swiftlint lint --reporter github-actions-logging
 
-  build:
-    runs-on: macos-latest
-    needs: lint
-    outputs:
-      derived-data: ${{ steps.set-derived-data.outputs.path }}
-    steps:
-      - name: Configuration Xcode
-        uses: maxim-lobanov/setup-xcode@v1.6.0
-        id: xcode
-        with:
-          xcode-version: '16.2'
-          stable: true
-
-      - name: Vérification installation
-        run: |
-          echo "Chemin Xcode: ${{ steps.xcode.outputs.path }}"
-          echo "Version: ${{ steps.xcode.outputs.version }}"
-      
-      - uses: actions/checkout@v4
-
-      - name: Configuration Mise
-        uses: jdx/mise-action@v2
-      
-      - name: Configuration environnement
-        run: |
-          mise use --pin tuist
-          tuist generate
-          
-      - name: Build commune
-        run: |
-          xcodebuild build \
-            -project RailMapiOS.xcodeproj \
-            -scheme RailMapiOS \
-            -derivedDataPath ${{ runner.temp }}/derived \
-            -destination "platform=iOS Simulator,OS=18.2,name=iPhone 16 Pro" \
-            -configuration Debug \
-            SWIFT_VERSION=5.5 \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY=- \
-            PROVISIONING_PROFILE_SPECIFIER= \
-            CODE_SIGNING_ALLOWED=NO | xcbeautify
-      - name: Stockage des artefacts
-        id: set-derived-data
-        run: echo "path=${{ runner.temp }}/derived" >> $GITHUB_OUTPUT
-
+  # Build and unit tests in ONE job. They used to be two, with the second
+  # reading the first one's DerivedData path — but each job gets a fresh
+  # machine, so that path never existed there and everything was built twice.
   unit-tests:
-    runs-on: macos-latest
-    needs: build
+    # On the maintainer's own Mac. GitHub's free macOS runners were cancelling
+    # this job after 15 minutes in the queue ("capacity constraints" on macOS
+    # arm64), so it never ran. To go back, put `macos-latest` here and restore
+    # a step that selects Xcode.
+    #
+    # A self-hosted runner on a public repository runs whatever a pull request
+    # contains, on that Mac. So this job only takes pull requests from this
+    # repository, never from a fork. That line is a second lock, not the first:
+    # a fork can edit this file. The first lock is the repository setting that
+    # makes fork pull requests wait for approval before any workflow runs.
+    runs-on: [self-hosted, macOS, ARM64, railmap-mac]
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: lint
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      
-      - uses: maxim-lobanov/setup-xcode@v1.6.0
-        with:
-          xcode-version: latest-stable
 
-      - name: Exécution tests unitaires
+      # The Mac's selected Xcode is used as is. The project needs 26.6 or later.
+      - name: Version de Xcode
+        run: xcodebuild -version
+
+      # `APIKeys.swift` is git-ignored yet listed in the committed project, so
+      # the build needs a file at that path. No test talks to the backend.
+      - name: Clé d'API factice
         run: |
-          xcodebuild test \
-            -project RailMapiOS.xcodeproj \
+          printf 'enum APIKeys {\n    static let railmapToken = "ci-placeholder"\n}\n' \
+            > RailMapiOS/Sources/Configuration/APIKeys.swift
+
+      # An iPhone Pro (failing that, any iPhone) on the newest installed iOS
+      # runtime, rather than a device name and OS version that go stale with
+      # every Xcode update.
+      - name: Choix du simulateur
+        id: simulator
+        run: |
+          udid=$(xcrun simctl list devices available --json | jq -r '
+            .devices | to_entries
+            | map(select(.key | contains("SimRuntime.iOS")))
+            | sort_by(.key | capture("iOS-(?<major>[0-9]+)-(?<minor>[0-9]+)") | [(.major | tonumber), (.minor | tonumber)])
+            | last | .value
+            | (map(select(.name | test("^iPhone [0-9]+ Pro$"))) | first)
+              // (map(select(.name | startswith("iPhone"))) | first)
+            | .udid')
+          if [ -z "$udid" ] || [ "$udid" = "null" ]; then
+            echo "No iPhone simulator available on this machine" >&2
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      # Through the workspace, so the committed Package.resolved decides the
+      # dependency versions instead of whatever is newest that day.
+      # The macro flags are required on a machine where nobody has clicked
+      # "Trust & Enable" for TCA's macros.
+      # DerivedData goes in the runner's temp folder, which is emptied after
+      # each job: every run is a clean build and nothing piles up on the Mac.
+      - name: Build et tests unitaires
+        run: |
+          set -o pipefail
+          # xcbeautify is optional on the Mac; without it, only warnings,
+          # errors and failing tests are printed.
+          if command -v xcbeautify > /dev/null; then
+            format=(xcbeautify --renderer github-actions)
+            quiet=()
+          else
+            format=(cat)
+            quiet=(-quiet)
+          fi
+          xcodebuild test "${quiet[@]}" \
+            -workspace RailMapiOS.xcworkspace \
             -scheme RailMapiOS \
             -only-testing:RailMapiOSTests \
-            -derivedDataPath ${{ needs.build.outputs.derived-data }} \
-            -destination "platform=iOS Simulator,OS=18.2,name=iPhone 16 Pro" \
-            -configuration Debug \
-            SWIFT_VERSION=5.5 \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY=- \
-            PROVISIONING_PROFILE_SPECIFIER= \
-            CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
-            
-  ui-tests:
-    runs-on: macos-latest
-    needs: build
-    steps:
-      - uses: actions/checkout@v4
-      
-      - uses: maxim-lobanov/setup-xcode@v1.6.0
-        with:
-          xcode-version: latest-stable
+            -destination "id=${{ steps.simulator.outputs.udid }}" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/Tests.xcresult" \
+            -skipMacroValidation \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO | "${format[@]}"
 
-      - name: Exécution tests UI
+      # The quiet run above prints no totals, so read them from the result
+      # bundle. A run that executed no test at all is a failure, not a pass.
+      - name: Résumé des tests
+        if: always()
         run: |
-          xcodebuild test \
-            -project RailMapiOS.xcodeproj \
-            -scheme RailMapiOS \
-            -only-testing:RailMapiOSUITests \
-            -derivedDataPath ${{ needs.build.outputs.derived-data }} \
-            -destination "platform=iOS Simulator,OS=18.2,name=iPhone 16 Pro" \
-            -configuration Debug \
-            SWIFT_VERSION=5.5 \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY=- \
-            PROVISIONING_PROFILE_SPECIFIER= \
-            CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
+          bundle="$RUNNER_TEMP/Tests.xcresult"
+          if [ ! -d "$bundle" ]; then
+            echo "No test result: the build did not get as far as testing." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          summary=$(xcrun xcresulttool get test-results summary --path "$bundle")
+          line=$(echo "$summary" | jq -r '"\(.result): \(.totalTestCount) tests, \(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped"')
+          echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$(echo "$summary" | jq -r '.totalTestCount')" -gt 0 ]
+
+  # UI tests are not run here: `AddJourneyUITests` has its network stubbing
+  # commented out, so it needs a live backend on 127.0.0.1:8080. Bring the job
+  # back once the stubs are switched on again.
