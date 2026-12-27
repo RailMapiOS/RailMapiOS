@@ -44,7 +44,7 @@ struct JourneyDetailView: View {
     // MARK: - Derived
 
     private var duration: String {
-        guard let s = store.journey.startDate, let e = store.journey.endDate else { return "—" }
+        guard let s = store.expectedDeparture, let e = store.expectedArrival else { return "—" }
         let minutes = Int(e.timeIntervalSince(s) / 60)
         let h = minutes / 60
         let m = minutes % 60
@@ -52,25 +52,30 @@ struct JourneyDetailView: View {
     }
 
     private var statusText: String {
-        let now = Date()
-        guard let start = store.journey.startDate, let end = store.journey.endDate else { return "" }
-        if now < start {
-            let mins = Int(start.timeIntervalSince(now) / 60)
-            if mins < 60 {
-                return String(localized: "Departs in \(mins) min", comment: "Hero status when departure is less than an hour away.")
-            }
-            let h = mins / 60, m = mins % 60
-            return String(localized: "Departs in \(h)h \(String(format: "%02d", m))", comment: "Hero status when departure is more than an hour away (h+m).")
+        switch store.state.progress(at: Date()) {
+        case .departs(let mins) where mins < 60:
+            return String(localized: "Departs in \(mins) min", comment: "Hero status when departure is less than an hour away.")
+        case .departs(let mins):
+            return String(localized: "Departs in \(mins / 60)h \(String(format: "%02d", mins % 60))", comment: "Hero status when departure is more than an hour away (h+m).")
+        case .arrives(let mins) where mins < 60:
+            return String(localized: "Arrives in \(mins) min", comment: "Hero status when arrival is less than an hour away.")
+        case .arrives(let mins):
+            return String(localized: "Arrives in \(mins / 60)h \(String(format: "%02d", mins % 60))", comment: "Hero status when arrival is more than an hour away (h+m).")
+        case .completed:
+            return String(localized: "Journey completed", comment: "Hero status after the journey's end date.")
+        case .cancelled:
+            return String(localized: "Cancelled", comment: "Hero status of a cancelled train.")
+        case nil:
+            return ""
         }
-        if now < end {
-            let mins = Int(end.timeIntervalSince(now) / 60)
-            if mins < 60 {
-                return String(localized: "Arrives in \(mins) min", comment: "Hero status when arrival is less than an hour away.")
-            }
-            let h = mins / 60, m = mins % 60
-            return String(localized: "Arrives in \(h)h \(String(format: "%02d", m))", comment: "Hero status when arrival is more than an hour away (h+m).")
-        }
-        return String(localized: "Journey completed", comment: "Hero status after the journey's end date.")
+    }
+
+    private var isCancelled: Bool { store.realtimeStatus?.isCancelled == true }
+
+    /// Same colors as the delay banner: red only for a cancelled train.
+    private var statusColor: Color {
+        if isCancelled { return .red }
+        return store.departureDelayMinutes > 0 || store.arrivalDelayMinutes > 0 ? .orange : .green
     }
 
     // MARK: - Body
@@ -88,7 +93,9 @@ struct JourneyDetailView: View {
                 // Refund eligibility banner — shown right under the delay
                 // banner when the user's arrival delay crosses the operator's
                 // compensation threshold (e.g. 30 min for SNCF G30).
-                if let eligibility = store.claimEligibility,
+                // Gone once claimed, so that nobody claims twice.
+                if !store.journey.hasRefundClaim,
+                   let eligibility = store.claimEligibility,
                    let contact = store.operatorContact {
                     RefundBanner(
                         eligibility: eligibility,
@@ -98,6 +105,16 @@ struct JourneyDetailView: View {
                         onDismiss: { store.send(.refundBannerDismissed) }
                     )
                     .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+
+                if store.state.showsRefundClaim(at: Date()) {
+                    RefundClaimCard(
+                        journey: store.journey,
+                        eligibility: store.claimEligibility,
+                        isAutomatic: store.claimRules?.isAutomaticCompensation ?? false,
+                        onRequested: { store.send(.refundRequestedChanged($0)) },
+                        onReceived: { store.send(.refundReceivedChanged($0)) }
+                    )
                 }
 
                 heroCard
@@ -135,6 +152,9 @@ struct JourneyDetailView: View {
         .fullScreenCover(item: $store.scope(state: \.refundFlow, action: \.refundFlow)) { refundStore in
             RefundFlowView(store: refundStore)
         }
+        .bookingReferenceAlert(isPresented: $store.isEditingBookingReference, text: $store.bookingReferenceDraft) {
+            store.send(.bookingReferenceSaved)
+        }
     }
 
     // MARK: - Hero card (departure → arrival)
@@ -143,7 +163,8 @@ struct JourneyDetailView: View {
         VStack(spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 stationColumn(
-                    time: store.journey.startDate,
+                    scheduled: store.journey.startDate,
+                    expected: store.expectedDeparture,
                     label: store.departureLabel,
                     alignment: .leading
                 )
@@ -151,7 +172,8 @@ struct JourneyDetailView: View {
                 durationColumn
                 Spacer(minLength: 8)
                 stationColumn(
-                    time: store.journey.endDate,
+                    scheduled: store.journey.endDate,
+                    expected: store.expectedArrival,
                     label: store.arrivalLabel,
                     alignment: .trailing
                 )
@@ -161,7 +183,7 @@ struct JourneyDetailView: View {
 
             HStack(spacing: 8) {
                 Circle()
-                    .fill(.green)
+                    .fill(statusColor)
                     .frame(width: 8, height: 8)
                 Text(statusText)
                     .font(.subheadline)
@@ -192,11 +214,24 @@ struct JourneyDetailView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
     }
 
-    private func stationColumn(time: Date?, label: String, alignment: HorizontalAlignment) -> some View {
-        VStack(alignment: alignment, spacing: 4) {
-            Text(time.map { Self.timeFormatter.string(from: $0) } ?? "—")
+    /// The time to be there in large, and the scheduled one struck out below
+    /// when it no longer holds.
+    private func stationColumn(scheduled: Date?, expected: Date?, label: String, alignment: HorizontalAlignment) -> some View {
+        let isLate = expected != scheduled && !isCancelled
+        return VStack(alignment: alignment, spacing: 4) {
+            Text((isLate ? expected : scheduled).map { Self.timeFormatter.string(from: $0) } ?? "—")
                 .font(.system(size: 32, weight: .bold, design: .rounded))
                 .monospacedDigit()
+                .strikethrough(isCancelled)
+                .foregroundStyle(isCancelled ? .secondary : isLate ? Color.orange : .primary)
+            if isLate, let scheduled {
+                Text(Self.timeFormatter.string(from: scheduled))
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .strikethrough()
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Scheduled at \(Self.timeFormatter.string(from: scheduled))")
+            }
             Text(label)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -240,8 +275,13 @@ struct JourneyDetailView: View {
 
     private var bookingCard: some View {
         cardSection(title: "Booking") {
-            infoRow(icon: "ticket.fill", color: .pink, label: "Booking reference",
-                    valueText: Text("Not provided"), valueDimmed: true)
+            Button { store.send(.bookingReferenceTapped) } label: {
+                infoRow(icon: "ticket.fill", color: .pink, label: "Booking reference",
+                        valueText: store.journey.bookingReference.map { Text(verbatim: $0) } ?? Text("Add"),
+                        valueDimmed: store.journey.bookingReference == nil)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             Divider().padding(.leading, 56).opacity(0.5)
             infoRow(icon: "carseat.right.fill", color: .teal, label: "Seat",
                     valueText: Text("Not provided"), valueDimmed: true)

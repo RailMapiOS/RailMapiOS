@@ -19,6 +19,7 @@ struct BottomSheetFeature {
         case stationPicker(StationPickerFeature)
         case datePicker(DatePickerFeature)
         case confirmation(ConfirmationFeature)
+        case refunds(RefundListFeature)
     }
 
     // MARK: - State
@@ -97,11 +98,16 @@ struct BottomSheetFeature {
                 .sorted(by: byStartDateDescending)
         }
 
+        /// Refunds to claim or claimed, for the row that opens their screen.
+        var refunds: [RefundableJourney] {
+            RefundableJourney.list(from: allJourneys, realtimeUpdates: realtimeUpdates, now: Date())
+        }
+
         // MARK: Helpers
 
         /// True when the journey has any positive arrival delay or is
         /// cancelled, AND the user hasn't dismissed the alert banner.
-        /// Used both for section filtering and to derive the row badge.
+        /// Used for section filtering.
         func hasDelayOrCancellation(_ journey: Journey) -> Bool {
             guard journey.refundBannerDismissed != true,
                   let id = journey.id,
@@ -109,15 +115,6 @@ struct BottomSheetFeature {
             else { return false }
             if status.isCancelled { return true }
             return (status.arrivalDelaySeconds ?? 0) >= 60
-        }
-
-        /// Returns the badge to render on a row, if any.
-        func badge(for journey: Journey) -> SavedJourneyBadge? {
-            guard let id = journey.id, let status = realtimeUpdates[id] else { return nil }
-            if status.isCancelled { return .cancelled }
-            let delaySec = status.arrivalDelaySeconds ?? 0
-            guard delaySec >= 60 else { return nil }
-            return .delayed(minutes: delaySec / 60)
         }
 
         private func byStartDateAscending(_ a: Journey, _ b: Journey) -> Bool {
@@ -135,7 +132,7 @@ struct BottomSheetFeature {
             return path.contains { element in
                 switch element {
                 case .departures, .stationPicker, .datePicker, .confirmation: return true
-                case .journeyDetail: return false
+                case .journeyDetail, .refunds: return false
                 }
             }
         }
@@ -186,6 +183,7 @@ struct BottomSheetFeature {
         case journeysUpdated([Journey])
         case journeyTapped(Journey)
         case journeyDeleted(Journey)
+        case refundsTapped
 
         // Sheet
         case sheetSizeChanged(PresentationDetent)
@@ -213,6 +211,8 @@ struct BottomSheetFeature {
     @Dependency(\.dataControllerClient) var dataController
     @Dependency(\.trainIdentifierParser) var trainParser
     @Dependency(\.searchResultsClient) var searchResultsClient
+
+    @Dependency(\.date.now) var now
 
     private enum CancelID { case search }
 
@@ -360,6 +360,17 @@ struct BottomSheetFeature {
                 return .run { _ in
                     await dataController.deleteJourney(journeyID)
                 }
+
+            case .refundsTapped:
+                state.path.append(.refunds(RefundListFeature.State(
+                    journeys: state.allJourneys,
+                    realtimeUpdates: state.realtimeUpdates,
+                    now: now
+                )))
+                return .none
+
+            case .path(.element(_, action: .refunds(.delegate(.journeyPicked(let journey))))):
+                return .send(.journeyTapped(journey))
 
             // MARK: Sheet
 
