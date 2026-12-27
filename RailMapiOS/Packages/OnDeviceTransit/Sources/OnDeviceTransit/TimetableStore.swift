@@ -9,6 +9,9 @@ import LocomoSwiftGTFS
 
 /// Downloads timetables, and keeps them on disk and in memory.
 ///
+/// The file of the operator is read once, and the timetable saved in a form
+/// that opens at once.
+///
 /// A timetable is checked once a day. The one on disk answers meanwhile, and
 /// for as long as the new one cannot be downloaded or read.
 public actor TimetableStore {
@@ -27,6 +30,8 @@ public actor TimetableStore {
     private static let checkInterval: TimeInterval = 86_400
 
     private var loaded: [URL: Timetable] = [:]
+    /// The file being read. One at a time: each takes a lot of memory.
+    private var reading: Task<Void, Never>?
     private var loading: [URL: Task<Timetable, any Error>] = [:]
     private var refreshing: [URL: Task<Void, Never>] = [:]
     private var lastAttempt: [URL: Date] = [:]
@@ -50,7 +55,7 @@ public actor TimetableStore {
         if let task = loading[source.url] { return try await task.value }
 
         let task = Task {
-            if let timetable = try? await self.read(self.file(of: source), source) { return timetable }
+            if let timetable = try? await self.open(source) { return timetable }
             return try await self.fetch(source, knownVersion: nil)!
         }
         loading[source.url] = task
@@ -116,7 +121,7 @@ public actor TimetableStore {
         }
         guard status == 200 else { throw StoreError.downloadFailed(status: status) }
 
-        let timetable = try await read(temporary, source)
+        let schedule = try await read(temporary)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = file(of: source)
         if FileManager.default.fileExists(atPath: file.path) {
@@ -124,6 +129,7 @@ public actor TimetableStore {
         } else {
             try FileManager.default.moveItem(at: temporary, to: file)
         }
+        save(schedule, of: source)
         try save(
             Version(
                 etag: http?.value(forHTTPHeaderField: "ETag"),
@@ -132,13 +138,32 @@ public actor TimetableStore {
             ),
             of: source
         )
-        return timetable
+        return Timetable(schedule, stationTimeZone: source.stationTimeZone)
     }
 
-    private func read(_ file: URL, _ source: TimetableSource) async throws -> Timetable {
-        let feed = try await Feed(contentsOfURL: file)
-        guard !feed.trips.trips.isEmpty, !feed.stopTimes.stopTimes.isEmpty else { throw StoreError.emptyTimetable }
-        return Timetable(feed, stationTimeZone: source.stationTimeZone)
+    /// Opens the timetable on disk.
+    private func open(_ source: TimetableSource) async throws -> Timetable {
+        let saved = scheduleFile(of: source)
+        if let schedule = try? Schedule(contentsOf: saved) {
+            return Timetable(schedule, stationTimeZone: source.stationTimeZone)
+        }
+        // Saved by another version of the app: start from the file of the operator.
+        let schedule = try await read(file(of: source))
+        save(schedule, of: source)
+        return Timetable(schedule, stationTimeZone: source.stationTimeZone)
+    }
+
+    /// Reads the file of an operator.
+    private func read(_ file: URL) async throws -> Schedule {
+        let previous = reading
+        let task = Task {
+            await previous?.value
+            let feed = try await Feed(contentsOfURL: file)
+            guard !feed.trips.trips.isEmpty, !feed.stopTimes.stopTimes.isEmpty else { throw StoreError.emptyTimetable }
+            return Schedule(feed)
+        }
+        reading = Task { _ = try? await task.value }
+        return try await task.value
     }
 
     // MARK: - Files
@@ -148,6 +173,10 @@ public actor TimetableStore {
         return folder.appending(path: name + ".zip")
     }
 
+    private func scheduleFile(of source: TimetableSource) -> URL {
+        file(of: source).deletingPathExtension().appendingPathExtension("timetable")
+    }
+
     private func versionFile(of source: TimetableSource) -> URL {
         file(of: source).deletingPathExtension().appendingPathExtension("json")
     }
@@ -155,6 +184,14 @@ public actor TimetableStore {
     private func version(of source: TimetableSource) -> Version? {
         guard let data = try? Data(contentsOf: versionFile(of: source)) else { return nil }
         return try? JSONDecoder().decode(Version.self, from: data)
+    }
+
+    /// Without it, the file of the operator is read again.
+    private func save(_ schedule: Schedule, of source: TimetableSource) {
+        let url = scheduleFile(of: source)
+        // Never leave the one of an older file.
+        try? FileManager.default.removeItem(at: url)
+        try? schedule.write(to: url)
     }
 
     private func save(_ version: Version, of source: TimetableSource) throws {

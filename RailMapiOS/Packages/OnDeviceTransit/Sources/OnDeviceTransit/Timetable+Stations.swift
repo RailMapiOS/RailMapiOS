@@ -66,30 +66,32 @@ extension Timetable {
     }
 
     /// Groups the platforms of each station.
-    static func stations(of stops: [Stop], in index: FeedIndex) -> [(station: TimetableStation, words: [String])] {
-        let byID = Dictionary(stops.map { ($0.stopID, $0) }, uniquingKeysWith: { first, _ in first })
+    static func stations(in schedule: Schedule) -> [(station: TimetableStation, words: [String])] {
         // The name tells apart the platforms that have no parent station. Two
         // stations far apart can share it, hence the position, rounded to 1 km.
         struct Key: Hashable { let name: String, latitude: Int, longitude: Int }
-        var groups: [Key: [Stop]] = [:]
+        var groups: [Key: [Int]] = [:]
         var order: [Key] = []
-        for stop in stops {
-            let station = stop.parentStationID.flatMap { byID[$0] } ?? stop
-            guard let name = station.name else { continue }
+        for stop in 0..<schedule.stopCount {
+            let parent = Int(schedule.stopParents[stop]), station = parent >= 0 ? parent : stop
+            let name = schedule.stopNames[station]
+            guard !name.isEmpty else { continue }
             let key = Key(
                 name: name,
-                latitude: Int(((station.latitude ?? 0) * 100).rounded()),
-                longitude: Int(((station.longitude ?? 0) * 100).rounded())
+                latitude: Int(((schedule.latitude(ofStop: station) ?? 0) * 100).rounded()),
+                longitude: Int(((schedule.longitude(ofStop: station) ?? 0) * 100).rounded())
             )
             if groups[key] == nil { order.append(key) }
             groups[key, default: []].append(stop)
         }
         return order.map { key in
             let stops = groups[key]!
-            let main = stops.first { $0.parentStationID == nil } ?? stops[0]
+            let main = stops.first { schedule.stopParents[$0] < 0 } ?? stops[0]
             let station = TimetableStation(
-                name: key.name, latitude: main.latitude, longitude: main.longitude,
-                stopIDs: stops.map(\.stopID), trainCount: stops.reduce(0) { $0 + index.stopTimes(atStop: $1.stopID).count }
+                name: key.name,
+                latitude: schedule.latitude(ofStop: main), longitude: schedule.longitude(ofStop: main),
+                stopIDs: stops.map { schedule.stopIDs[$0] },
+                trainCount: stops.reduce(0) { $0 + schedule.visitCount(atStop: $1) }
             )
             return (station, StationName.searchableWords(in: key.name))
         }
@@ -106,38 +108,37 @@ extension Timetable {
         // or to another day in the time zone of the feed.
         let days = (-1...1).map { offset in
             let serviceDay = day.advanced(by: offset)
-            return (start: serviceDay.start(in: feedTimeZone), services: activeServices(on: serviceDay))
+            return (day: serviceDay, start: serviceDay.start(in: feedTimeZone))
         }
 
         var departures: [TimetableDeparture] = []
-        let station = Set(ids)
-        for id in station {
-            let timeZone = timeZone(of: index.stop(id))
-            for stopTime in index.stopTimes(atStop: id) where stopTime.pickupType != .notAvailable {
-                guard let time = stopTime.departure ?? stopTime.arrival, let trip = index.trip(stopTime.tripID) else { continue }
-                for (start, services) in days where services.contains(trip.serviceID) {
-                    let date = start.addingTimeInterval(TimeInterval(time.seconds))
+        let station = Set(ids.compactMap(schedule.stop))
+        for stop in station {
+            let timeZone = timeZone(ofStop: stop)
+            for (trip, position) in schedule.visits(atStop: stop) {
+                for (serviceDay, start) in days where schedule.runs(trip, on: serviceDay) {
+                    let visits = schedule.visits(ofTrip: trip), visit = visits[position]
+                    guard visit.canBoard, let time = visit.departure else { continue }
+                    let date = start.addingTimeInterval(TimeInterval(time))
                     guard ServiceDate(date, in: timeZone) == day else { continue }
 
-                    let stopTimes = index.stopTimes(forTrip: trip.tripID)
-                    let next = stopTimes.filter { $0.stopSequenceNumber > stopTime.stopSequenceNumber }
+                    let next = visits[(position + 1)...]
                     // Trains that end here take nobody, even when they stop
                     // twice in the station. Those that go on are listed at
                     // the last stop where one can board.
-                    guard let first = stopTimes.first,
-                          next.contains(where: { !station.contains($0.stopID) }),
-                          !next.prefix(while: { station.contains($0.stopID) }).contains(where: { $0.pickupType != .notAvailable })
+                    guard let first = visits.first,
+                          next.contains(where: { !station.contains($0.stop) }),
+                          !next.prefix(while: { station.contains($0.stop) }).contains(where: \.canBoard)
                     else { continue }
-                    let firstTime = first.departure ?? first.arrival ?? time
-                    let firstDate = start.addingTimeInterval(TimeInterval(firstTime.seconds))
+                    let firstDate = start.addingTimeInterval(TimeInterval(first.departure ?? time))
                     departures.append(TimetableDeparture(
-                        tripID: trip.tripID,
-                        stopID: id,
-                        number: Self.number(of: trip),
+                        tripID: schedule.tripIDs[trip],
+                        stopID: schedule.stopIDs[stop],
+                        number: schedule.number(ofTrip: trip),
                         date: date,
                         time: clockTime(time, from: start, in: timeZone),
-                        firstDay: ServiceDate(firstDate, in: self.timeZone(of: index.stop(first.stopID))).isoDate,
-                        nextStations: next.map { index.stop($0.stopID)?.name ?? "" }
+                        firstDay: ServiceDate(firstDate, in: self.timeZone(ofStop: first.stop)).isoDate,
+                        nextStations: next.map { schedule.stopNames[$0.stop] }
                     ))
                 }
             }
@@ -149,8 +150,8 @@ extension Timetable {
     ///
     /// - Parameter day: The day it leaves its first station, as `2027-01-31`.
     public func trip(id: String, on day: String) -> TimetableTrip? {
-        guard let day = ServiceDate(day.filter(\.isNumber)) else { return nil }
-        return trips([id], today: day.start(in: feedTimeZone)).first
+        guard let day = ServiceDate(day.filter(\.isNumber)), let trip = schedule.trip(id) else { return nil }
+        return trips([trip], today: day.start(in: feedTimeZone)).first
     }
 }
 

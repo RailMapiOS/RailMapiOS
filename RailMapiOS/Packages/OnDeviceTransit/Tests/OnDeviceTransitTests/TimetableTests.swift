@@ -102,6 +102,43 @@ import Testing
         #expect(await server.requests.count == 1)
     }
 
+    @Test("A saved timetable that is damaged is made again, without a download")
+    func damagedSave() async throws {
+        let server = Server(try zip(number: "6123")), folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        _ = try await TimetableStore(folder: folder, download: server.download).timetable(for: .sample)
+        let saved = try #require(try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .first { $0.pathExtension == "timetable" })
+        let original = try Data(contentsOf: saved)
+
+        for damaged in [Data(), original.dropLast(), Data("<html>".utf8)] {
+            try Data(damaged).write(to: saved)
+            let store = TimetableStore(folder: folder, download: server.download)
+            #expect(try await !store.timetable(for: .sample).trips(number: "6123", today: .day("2026-12-28")).isEmpty)
+            #expect(try Data(contentsOf: saved) == original)
+        }
+        #expect(await server.requests.count == 1)
+    }
+
+    @Test("No damage to a saved timetable can crash the app")
+    func anyDamage() async throws {
+        let url = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try Schedule(try await Feed(contentsOfURL: folder(files()))).write(to: url)
+        let original = try Data(contentsOf: url)
+        for position in original.indices {
+            for value: UInt8 in [0x00, 0x01, 0x7F, 0xFF] where original[position] != value {
+                var damaged = original
+                damaged[position] = value
+                try damaged.write(to: url)
+                guard let schedule = try? Schedule(contentsOf: url) else { continue }
+                let timetable = Timetable(schedule, stationTimeZone: nil)
+                _ = timetable.trips(number: "6123")
+                _ = timetable.stations(matching: "paris")
+                _ = timetable.departures(fromStops: ["A", "B"], on: "2026-12-28")
+                _ = timetable.trip(id: "T", on: "2026-12-28")
+            }
+        }
+    }
+
     @Test("Checked once a day with its version, and replaced when it changed")
     func refresh() async throws {
         let server = Server(try zip(number: "6123")), clock = Clock()

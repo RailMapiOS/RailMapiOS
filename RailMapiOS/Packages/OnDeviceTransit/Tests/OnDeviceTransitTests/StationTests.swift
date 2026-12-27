@@ -57,6 +57,12 @@ import Testing
         #expect(timetable.stations(nearLatitude: 48.845, longitude: 2.37).isEmpty, "500 m away")
     }
 
+    @Test("A position that makes no sense is ignored")
+    func badPosition() async throws {
+        let timetable = try await sample(stops: "stop_id,stop_name,stop_lat,stop_lon\nA,Paris,1e300,2.37\nB,Lyon,45.76,4.86")
+        #expect(timetable.stations(matching: "paris").map(\.latitude) == [nil])
+    }
+
     private func stations() async throws -> Timetable {
         try await sample(stops: """
         stop_id,stop_name,stop_lat,stop_lon

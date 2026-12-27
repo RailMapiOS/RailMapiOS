@@ -8,24 +8,30 @@ import LocomoSwiftGTFS
 
 /// The timetable of a network, ready to be searched.
 public struct Timetable: Sendable {
-    let index: FeedIndex
+    let schedule: Schedule
     let feedTimeZone: TimeZone
+    /// By stop, for those that have their own.
+    private let stopTimeZones: [Int: TimeZone]
     private let stationTimeZone: TimeZone?
-    private let calendars: [ServiceCalendar]
-    private let exceptions: [CalendarDate]
-    private let tripsByNumber: [String: [String]]
     let stations: [(station: TimetableStation, words: [String])]
 
+    /// Keeps what the app needs of a feed, and nothing of the feed itself.
     public init(_ feed: Feed, stationTimeZone: TimeZone? = nil) {
-        index = FeedIndex(feed)
-        feedTimeZone = feed.agency?.timeZone ?? .gmt
+        self.init(Schedule(feed), stationTimeZone: stationTimeZone)
+    }
+
+    init(_ schedule: Schedule, stationTimeZone: TimeZone?) {
+        self.schedule = schedule
         self.stationTimeZone = stationTimeZone
-        calendars = feed.serviceCalendars.calendars
-        exceptions = feed.calendarDates.dates
-        stations = Self.stations(of: feed.stops.stops, in: index)
-        tripsByNumber = feed.trips.trips.reduce(into: [:]) { trips, trip in
-            guard let number = Self.number(of: trip) else { return }
-            trips[Self.searchKey(number), default: []].append(trip.tripID)
+        feedTimeZone = TimeZone(identifier: schedule.timeZoneID) ?? .gmt
+        stations = Self.stations(in: schedule)
+
+        var known: [String: TimeZone] = [:]
+        stopTimeZones = (0..<schedule.stopCount).reduce(into: [:]) { timeZones, stop in
+            let id = schedule.stopTimeZoneIDs[stop]
+            guard !id.isEmpty, let timeZone = known[id] ?? TimeZone(identifier: id) else { return }
+            known[id] = timeZone
+            timeZones[stop] = timeZone
         }
     }
 
@@ -33,7 +39,7 @@ public struct Timetable: Sendable {
 
     /// All the trips of a train, whatever the day.
     public func trips(number: String, today: Date = Date()) -> [TimetableTrip] {
-        trips(tripsByNumber[Self.searchKey(number)] ?? [], today: today)
+        trips(schedule.trips(numbered: number), today: today)
     }
 
     /// `trip_short_name` is where the number belongs (Eurostar, Renfe). SNCF
@@ -45,74 +51,64 @@ public struct Timetable: Sendable {
     }
 
     /// Renfe writes `00190` for the train `190`.
-    private static func searchKey(_ number: String) -> String {
+    static func searchKey(_ number: String) -> String {
         let key = number.uppercased().drop { $0 == "0" }
         return key.isEmpty ? number : String(key)
     }
 
     // MARK: - Trips
 
-    func trips(_ ids: [String], today: Date) -> [TimetableTrip] {
-        let trips = ids.compactMap(index.trip)
-        let days = runningDays(of: Set(trips.map(\.serviceID)))
-        return trips.compactMap { trip in
-            guard let days = days[trip.serviceID], !days.isEmpty else { return nil }
-            return makeTrip(trip, days: days, today: ServiceDate(today, in: feedTimeZone))
-        }
+    func trips(_ trips: [Int], today: Date) -> [TimetableTrip] {
+        let today = ServiceDate(today, in: feedTimeZone)
+        return trips.compactMap { makeTrip($0, today: today) }
     }
 
-    private func makeTrip(_ trip: Trip, days: [ServiceDate], today: ServiceDate) -> TimetableTrip? {
-        let stopTimes = index.stopTimes(forTrip: trip.tripID)
-        guard let first = stopTimes.first else { return nil }
+    private func makeTrip(_ trip: Int, today: ServiceDate) -> TimetableTrip? {
+        let visits = schedule.visits(ofTrip: trip), days = schedule.days(ofTrip: trip)
+        guard let first = visits.first, let lastDay = days.last else { return nil }
 
         // Times are the same every day in the time zone of the feed. If the
         // stations have another one, the difference can change with the season:
         // use the next day the train runs.
-        let day = days.first { today.distance(to: $0) >= 0 } ?? days[days.count - 1]
+        let day = days.first { $0 >= today } ?? lastDay
         let start = day.start(in: feedTimeZone)
 
-        let stops = stopTimes.map { stopTime in
-            let stop = index.stop(stopTime.stopID)
-            let timeZone = timeZone(of: stop)
-            func clock(_ time: ServiceTime?) -> String? {
-                time.map { clockTime($0, from: start, in: timeZone) }
-            }
+        let stops = visits.map { visit in
+            let timeZone = timeZone(ofStop: visit.stop)
             return TimetableStop(
-                stopID: stopTime.stopID,
-                name: stop?.name ?? "",
-                latitude: stop?.latitude,
-                longitude: stop?.longitude,
-                // Stations without a time are passed between two others.
-                arrival: clock(stopTime.arrival ?? stopTime.departure),
-                departure: clock(stopTime.departure ?? stopTime.arrival),
+                stopID: schedule.stopIDs[visit.stop],
+                name: schedule.stopNames[visit.stop],
+                latitude: schedule.latitude(ofStop: visit.stop),
+                longitude: schedule.longitude(ofStop: visit.stop),
+                arrival: visit.arrival.map { clockTime($0, from: start, in: timeZone) },
+                departure: visit.departure.map { clockTime($0, from: start, in: timeZone) },
                 timeZone: timeZone,
-                // No column means that nothing is forbidden (Trenitalia).
-                canBoard: stopTime.pickupType ?? .regular != .notAvailable,
-                canLeave: stopTime.dropOffType ?? .regular != .notAvailable
+                canBoard: visit.canBoard,
+                canLeave: visit.canLeave
             )
         }
 
         // A train can leave its first station on another day than its service
         // day: after midnight, or because the feed is in another time zone.
         var shift = 0
-        if let departure = first.departure ?? first.arrival {
-            let leaving = start.addingTimeInterval(TimeInterval(departure.seconds))
-            shift = day.distance(to: ServiceDate(leaving, in: timeZone(of: index.stop(first.stopID))))
+        if let departure = first.departure {
+            let leaving = start.addingTimeInterval(TimeInterval(departure))
+            shift = day.distance(to: ServiceDate(leaving, in: timeZone(ofStop: first.stop)))
         }
         return TimetableTrip(
-            id: trip.tripID,
-            number: Self.number(of: trip),
+            id: schedule.tripIDs[trip],
+            number: schedule.number(ofTrip: trip),
             stops: stops,
             days: days.map { $0.advanced(by: shift).isoDate }
         )
     }
 
-    func timeZone(of stop: Stop?) -> TimeZone {
-        stop?.timeZone ?? stationTimeZone ?? feedTimeZone
+    func timeZone(ofStop stop: Int) -> TimeZone {
+        stopTimeZones[stop] ?? stationTimeZone ?? feedTimeZone
     }
 
-    func clockTime(_ time: ServiceTime, from start: Date, in timeZone: TimeZone) -> String {
-        var seconds = time.seconds
+    func clockTime(_ time: Int, from start: Date, in timeZone: TimeZone) -> String {
+        var seconds = time
         if timeZone != feedTimeZone {
             let date = start.addingTimeInterval(TimeInterval(seconds))
             seconds += timeZone.secondsFromGMT(for: date) - feedTimeZone.secondsFromGMT(for: date)
@@ -120,31 +116,6 @@ public struct Timetable: Sendable {
         let day = 86_400
         seconds = (seconds % day + day) % day
         return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-    }
-
-    // MARK: - Days
-
-    func activeServices(on day: ServiceDate) -> Set<String> {
-        Feed(calendarDates: CalendarDates(exceptions), serviceCalendars: ServiceCalendars(calendars)).activeServices(on: day)
-    }
-
-    /// The days some services run, in order.
-    private func runningDays(of services: Set<String>) -> [String: [ServiceDate]] {
-        var days: [String: Set<ServiceDate>] = [:]
-        for calendar in calendars where services.contains(calendar.serviceID) {
-            var day = calendar.startDate
-            while day.distance(to: calendar.endDate) >= 0 {
-                if calendar.isActive(on: day) { days[calendar.serviceID, default: []].insert(day) }
-                day = day.advanced(by: 1)
-            }
-        }
-        for exception in exceptions where services.contains(exception.serviceID) {
-            switch exception.exceptionType {
-            case .added: days[exception.serviceID, default: []].insert(exception.date)
-            case .removed: days[exception.serviceID]?.remove(exception.date)
-            }
-        }
-        return days.mapValues { $0.sorted { $0.distance(to: $1) > 0 } }
     }
 }
 
