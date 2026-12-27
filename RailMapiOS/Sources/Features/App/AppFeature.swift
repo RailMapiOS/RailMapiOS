@@ -231,7 +231,7 @@ struct AppFeature {
     /// Returns nil when the journey lacks the IDs required to query the API.
     private func fetchEffect(for journey: Journey) -> Effect<Action>? {
         guard let journeyID = journey.id, let tripID = journey.idVehiculeJourney else { return nil }
-        let source = Self.apiSource(for: journey)
+        let source = journey.networkSource
         let depStopID = journey.stops?.first(where: { $0.status?.lowercased() == "departure" })?.stopinfo?.id
         let arrStopID = journey.stops?.first(where: { $0.status?.lowercased() == "arrival" })?.stopinfo?.id
 
@@ -253,26 +253,6 @@ struct AppFeature {
             )
 
             await send(.realtimeUpdateReceived(journeyID: journeyID, status: status))
-        }
-    }
-
-    // MARK: - Source mapping
-
-    /// Maps a saved Journey's company to the corresponding API `?source=` identifier.
-    /// Falls back to `sncf-ter` (the dominant operator in the dataset).
-    static func apiSource(for journey: Journey) -> String {
-        guard let raw = journey.company?.uppercased() else { return "sncf-ter" }
-        switch raw {
-        case let s where s.contains("TGV") || s.contains("INOUI"): return "sncf-tgv"
-        case let s where s.contains("INTERCITES") || s.contains("INTERCITÉS"): return "sncf-intercites"
-        case let s where s.contains("OUIGO"): return "ouigo"
-        case let s where s.contains("EUROSTAR"): return "eurostar"
-        case let s where s.contains("DB") || s.contains("DEUTSCHE"): return "db"
-        case let s where s.contains("SBB") || s.contains("CFF"): return "sbb"
-        case let s where s.contains("RENFE"): return "renfe"
-        case let s where s.contains("SNCB") || s.contains("NMBS"): return "sncb"
-        case let s where s.contains("TRENITALIA"): return "trenitalia-france"
-        default: return "sncf-ter"
         }
     }
 

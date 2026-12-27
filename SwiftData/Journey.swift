@@ -15,6 +15,9 @@ import CoreLocation
     public var id: UUID?
     var archived: Bool? = false
     var company: String?
+    /// Network the journey was found in (`sncf-ter`, `trenitalia-fr`…).
+    /// Nil for journeys saved before this field: see `networkSource`.
+    var source: String?
     var endDate: Date?
     var headsign: String?
     var idVehiculeJourney: String?

@@ -16,13 +16,7 @@ struct DateRow: Identifiable, Hashable {
     var departureStationID: String?
     var arrivalStationID: String?
 
-    var company: String? {
-        let parts = self.journey.stopTimes.first?.stopPoint.id.components(separatedBy: " ")
-        if let parts = parts, parts.count > 1 {
-            return parts[1].components(separatedBy: "-").first
-        }
-        return nil
-    }
+    var company: String? { journey.company }
 
     var formattedDate: String {
         let dateFormatter = DateFormatter()
@@ -93,6 +87,7 @@ extension DateRow {
             headsign: journey.headsign,
             idVehicleJourney: journey.id,
             company: company ?? "Unknown",
+            source: journey.source,
             stops: stops
         )
     }

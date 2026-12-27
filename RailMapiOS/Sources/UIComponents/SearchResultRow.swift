@@ -14,10 +14,7 @@ struct SearchResultRow: View {
     private static let timeFormatter = DateFormatterService()
 
     private var company: String {
-        guard let stopID = result.representative.stopTimes.first?.stopPoint.id else { return "—" }
-        let parts = stopID.components(separatedBy: " ")
-        if parts.count > 1, let c = parts[1].components(separatedBy: "-").first { return c }
-        return "—"
+        result.representative.company ?? "—"
     }
 
     private var duration: String {

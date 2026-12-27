@@ -59,7 +59,7 @@ struct StationPickerView: View {
         VStack(alignment: .leading, spacing: 0) {
             // Header
             HStack(spacing: 8) {
-                if let company = SearchJourneyDataSource.companyName(from: store.journey) {
+                if let company = store.journey.company {
                     CompanyLogo(company, size: CGSize(width: 28, height: 28))
                     Text("\(company) \(store.journey.headsign)")
                         .font(.subheadline)

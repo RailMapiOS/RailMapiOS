@@ -141,13 +141,14 @@ final class TrainParserTests: XCTestCase {
         XCTAssertNil(composite.parse("hello world"))
     }
 
-    // MARK: - TrainService API source mapping
+    // MARK: - TrainService network mapping
 
-    func test_trainService_apiSourceIdentifiers() {
-        XCTAssertEqual(TrainService.sncfTGV.apiSourceIdentifier, "sncf-tgv")
-        XCTAssertEqual(TrainService.dbICE.apiSourceIdentifier, "db")
-        XCTAssertEqual(TrainService.dbRE.apiSourceIdentifier, "db")
-        XCTAssertNil(TrainService.unknown.apiSourceIdentifier)
-        XCTAssertNil(TrainService.ukHeadcode.apiSourceIdentifier)
+    func test_trainService_networks() {
+        XCTAssertEqual(TrainService.sncfTGV.network, .sncfTGV)
+        XCTAssertEqual(TrainService.ouigo.network, .sncfTGV, "OUIGO is in the SNCF file; no source is called `ouigo`.")
+        XCTAssertEqual(TrainService.dbICE.network, .db)
+        XCTAssertEqual(TrainService.dbRE.network, .db)
+        XCTAssertNil(TrainService.unknown.network)
+        XCTAssertNil(TrainService.ukHeadcode.network)
     }
 }

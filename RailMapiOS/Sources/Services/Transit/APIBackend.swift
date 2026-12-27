@@ -1,0 +1,44 @@
+//
+//  APIBackend.swift
+//  RailMapiOS
+//
+//  Answers through RailMapAPI.
+//
+
+import Foundation
+
+struct APIBackend: TransitBackend {
+    private let journeys: VehicleJourneyService
+    private let realtime: RealtimeService
+    private let geometry: RouteGeometryService
+
+    init(baseURL: String = APIConfiguration.baseURL) {
+        journeys = VehicleJourneyService(baseURL: baseURL)
+        realtime = RealtimeService(baseURL: baseURL)
+        geometry = RouteGeometryService(baseURL: baseURL)
+    }
+
+    func vehicleJourneys(trainNumber: String, source: String) async throws -> [VehicleJourney] {
+        try await journeys.fetchVehicleJourneys(headsign: trainNumber, source: source).map { journey in
+            var journey = journey
+            journey.source = source
+            return journey
+        }
+    }
+
+    func tripUpdate(tripID: String, source: String) async throws -> TripUpdateDTO? {
+        try await realtime.fetchTripUpdate(tripID: tripID, source: source)
+    }
+
+    func vehiclePosition(tripID: String, source: String) async throws -> VehiclePositionDTO? {
+        try await realtime.fetchVehiclePosition(tripID: tripID, source: source)
+    }
+
+    func alerts(source: String, tripID: String?) async throws -> [AlertDTO] {
+        try await realtime.fetchAlerts(source: source, tripID: tripID)
+    }
+
+    func routeShape(trainNumber: String, source: String, tripID: String?) async throws -> TrainShapeResult {
+        try await geometry.fetchRouteShape(trainNumber: trainNumber, source: source, tripID: tripID)
+    }
+}

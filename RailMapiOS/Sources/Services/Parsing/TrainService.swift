@@ -57,21 +57,20 @@ enum TrainService: String, Sendable, Hashable, CaseIterable {
         }
     }
 
-    /// Identifier consumed by the RailMapAPI `?source=` query param.
-    /// Returns nil for `.unknown` and `.ukHeadcode` (UK not yet wired in API).
-    var apiSourceIdentifier: String? {
+    /// The network to search for this service.
+    /// Returns nil for `.unknown` and `.ukHeadcode` (UK not yet supported).
+    var network: TransitNetwork? {
         switch self {
-        case .sncfTGV: return "sncf-tgv"
-        case .sncfTER: return "sncf-ter"
-        case .sncfIntercites: return "sncf-intercites"
-        case .ouigo: return "ouigo"
-        case .eurostar: return "eurostar"
-        case .dbICE, .dbIC, .dbRE, .dbRB: return "db"
-        case .sbb: return "sbb"
-        case .renfeAVE: return "renfe"
-        case .renfeCercanias: return "renfe-cercanias"
-        case .sncb: return "sncb"
-        case .trenitalia: return "trenitalia-france"
+        case .sncfTGV, .ouigo: return .sncfTGV
+        case .sncfTER: return .sncfTER
+        case .sncfIntercites: return .sncfIntercites
+        case .eurostar: return .eurostar
+        case .dbICE, .dbIC, .dbRE, .dbRB: return .db
+        case .sbb: return .sbb
+        case .renfeAVE: return .renfe
+        case .renfeCercanias: return .renfeCercanias
+        case .sncb: return .sncb
+        case .trenitalia: return .trenitaliaFrance
         case .ukHeadcode, .unknown: return nil
         }
     }

@@ -136,9 +136,7 @@ struct MapFeature {
             // also persisted the shape onto the wrong journey.
             let matchingJourney = state.journeys.first { $0.id == routeID }
             let journeyID = matchingJourney?.id
-            // Pick the right API source based on the journey's operator
-            // (TGV/INOUI → sncf-tgv, OUIGO → ouigo, etc.). Falls back to sncf-ter.
-            let source = matchingJourney.map(AppFeature.apiSource(for:)) ?? "sncf-ter"
+            let source = matchingJourney?.networkSource ?? TransitNetwork.fallback.rawValue
             // Exact trip so the backend returns THIS service's shape, not an
             // arbitrary same-number variant (different stops/endpoint).
             let tripID = matchingJourney?.idVehiculeJourney
