@@ -179,7 +179,10 @@ struct JourneyDetailFeature {
                 }
 
             case .realtimeStatusFetched(let status):
-                state.realtimeStatus = status
+                // Never let a thinner answer erase a known delay: for a trip
+                // that has left the feed the fetch comes back empty, and the
+                // refund banner hangs on `arrivalDelaySeconds`.
+                state.realtimeStatus = status?.carryingForward(state.realtimeStatus) ?? state.realtimeStatus
                 return .none
 
             case .refundBannerTapped:
