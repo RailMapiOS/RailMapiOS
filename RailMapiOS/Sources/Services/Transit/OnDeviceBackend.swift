@@ -2,34 +2,47 @@
 //  OnDeviceBackend.swift
 //  RailMapiOS
 //
-//  Answers from the timetables of the operators, read by the app itself.
+//  Answers from the open data of the operators, read by the app itself.
 //
 
 import Foundation
 import OnDeviceTransit
 
 struct OnDeviceBackend: TransitBackend {
-    /// One for the whole app: it holds the timetables in memory.
+    /// One of each for the whole app: they hold the data in memory.
     static let store = TimetableStore()
+    static let liveStore = LiveStore()
 
     let store: TimetableStore
+    let liveStore: LiveStore
     let sources: [String: TimetableSource]
-    /// Live data and shapes are not read on the device yet.
-    let following: any TransitBackend
+    /// Shapes are not read on the device yet.
+    let shapes: any TransitBackend
 
     init(
         store: TimetableStore = Self.store,
+        liveStore: LiveStore = Self.liveStore,
         sources: [String: TimetableSource] = TimetableSource.all,
-        following: any TransitBackend
+        shapes: any TransitBackend
     ) {
         self.store = store
+        self.liveStore = liveStore
         self.sources = sources
-        self.following = following
+        self.shapes = shapes
+    }
+
+    static func freeMemory() async {
+        await store.freeMemory()
+        await liveStore.freeMemory()
+    }
+
+    private func network(_ source: String) throws -> TimetableSource {
+        guard let network = sources[source] else { throw TransitError.unknownNetwork(source) }
+        return network
     }
 
     private func timetable(_ source: String) async throws -> Timetable {
-        guard let timetable = sources[source] else { throw TransitError.unknownNetwork(source) }
-        return try await store.timetable(for: timetable)
+        try await store.timetable(for: network(source))
     }
 
     func vehicleJourneys(trainNumber: String, source: String) async throws -> [VehicleJourney] {
@@ -118,21 +131,28 @@ struct OnDeviceBackend: TransitBackend {
         return VehicleJourney(trip, source: departure.source)
     }
 
-    // MARK: - Live data and shapes
+    // MARK: - Live data
 
     func tripUpdate(tripID: String, source: String) async throws -> TripUpdateDTO? {
-        try await following.tripUpdate(tripID: tripID, source: source)
+        let network = try network(source)
+        // Delays are worth showing even if the timetable cannot be read.
+        let timetable = try? await store.timetable(for: network)
+        return try await liveStore.trip(tripID, from: network.live, timetable: timetable).map(TripUpdateDTO.init)
     }
 
     func vehiclePosition(tripID: String, source: String) async throws -> VehiclePositionDTO? {
-        try await following.vehiclePosition(tripID: tripID, source: source)
+        try await liveStore.position(ofTrip: tripID, from: network(source).live).map(VehiclePositionDTO.init)
     }
 
     func alerts(source: String, tripID: String?) async throws -> [AlertDTO] {
-        try await following.alerts(source: source, tripID: tripID)
+        // The language of the device, even if the app is not translated in it.
+        let locale = Locale.preferredLanguages.first.map(Locale.init(identifier:)) ?? .current
+        return try await liveStore.alerts(from: network(source).live, aboutTrip: tripID, locale: locale).map(AlertDTO.init)
     }
 
+    // MARK: - Shapes
+
     func routeShape(trainNumber: String, source: String, tripID: String?) async throws -> TrainShapeResult {
-        try await following.routeShape(trainNumber: trainNumber, source: source, tripID: tripID)
+        try await shapes.routeShape(trainNumber: trainNumber, source: source, tripID: tripID)
     }
 }
