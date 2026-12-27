@@ -226,9 +226,11 @@ struct JourneyDetailView: View {
             infoRow(icon: "tram.fill", color: .blue, label: "Operator",
                     valueText: Text(verbatim: store.journey.company ?? "—"))
             Divider().padding(.leading, 56).opacity(0.5)
-            infoRow(icon: "number", color: .indigo, label: "Number",
-                    valueText: Text(verbatim: store.journey.headsign ?? "—"))
-            Divider().padding(.leading, 56).opacity(0.5)
+            // Some networks publish no number.
+            if let number = store.journey.headsign {
+                infoRow(icon: "number", color: .indigo, label: "Number", valueText: Text(verbatim: number))
+                Divider().padding(.leading, 56).opacity(0.5)
+            }
             infoRow(icon: "calendar", color: .orange, label: "Date",
                     valueText: Text(verbatim: store.journey.startDate.map { Self.dayFormatter.string(from: $0) } ?? "—"))
         }

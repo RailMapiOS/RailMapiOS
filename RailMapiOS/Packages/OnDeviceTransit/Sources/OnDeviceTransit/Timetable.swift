@@ -14,6 +14,7 @@ public struct Timetable: Sendable {
     private let calendars: [ServiceCalendar]
     private let exceptions: [CalendarDate]
     private let tripsByNumber: [String: [String]]
+    let stations: [(station: TimetableStation, words: [String])]
 
     public init(_ feed: Feed, stationTimeZone: TimeZone? = nil) {
         index = FeedIndex(feed)
@@ -21,6 +22,7 @@ public struct Timetable: Sendable {
         self.stationTimeZone = stationTimeZone
         calendars = feed.serviceCalendars.calendars
         exceptions = feed.calendarDates.dates
+        stations = Self.stations(of: feed.stops.stops, in: index)
         tripsByNumber = feed.trips.trips.reduce(into: [:]) { trips, trip in
             guard let number = Self.number(of: trip) else { return }
             trips[Self.searchKey(number), default: []].append(trip.tripID)
@@ -105,11 +107,11 @@ public struct Timetable: Sendable {
         )
     }
 
-    private func timeZone(of stop: Stop?) -> TimeZone {
+    func timeZone(of stop: Stop?) -> TimeZone {
         stop?.timeZone ?? stationTimeZone ?? feedTimeZone
     }
 
-    private func clockTime(_ time: ServiceTime, from start: Date, in timeZone: TimeZone) -> String {
+    func clockTime(_ time: ServiceTime, from start: Date, in timeZone: TimeZone) -> String {
         var seconds = time.seconds
         if timeZone != feedTimeZone {
             let date = start.addingTimeInterval(TimeInterval(seconds))
@@ -121,6 +123,10 @@ public struct Timetable: Sendable {
     }
 
     // MARK: - Days
+
+    func activeServices(on day: ServiceDate) -> Set<String> {
+        Feed(calendarDates: CalendarDates(exceptions), serviceCalendars: ServiceCalendars(calendars)).activeServices(on: day)
+    }
 
     /// The days some services run, in order.
     private func runningDays(of services: Set<String>) -> [String: [ServiceDate]] {

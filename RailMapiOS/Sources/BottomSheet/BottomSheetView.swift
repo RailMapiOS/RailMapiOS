@@ -25,6 +25,8 @@ struct BottomSheetView: View {
             switch store.case {
             case .journeyDetail(let detailStore):
                 JourneyDetailView(store: detailStore)
+            case .departures(let departuresStore):
+                DeparturesView(store: departuresStore)
             case .stationPicker(let pickerStore):
                 StationPickerView(store: pickerStore)
             case .datePicker(let dateStore):
@@ -267,9 +269,9 @@ struct BottomSheetView: View {
                 placeholderView(
                     icon: "magnifyingglass",
                     title: "Search for a journey",
-                    subtitle: "Enter a train number (e.g. 6234, 8541)"
+                    subtitle: "Enter a train number (e.g. 6234) or a station (e.g. Lyon)"
                 )
-            } else if !store.filteredJourneys.isEmpty || !store.searchResults.isEmpty {
+            } else if !store.filteredJourneys.isEmpty || !store.searchResults.isEmpty || !store.stations.isEmpty {
                 List {
                     if !store.filteredJourneys.isEmpty {
                         Section {
@@ -292,6 +294,20 @@ struct BottomSheetView: View {
                             sectionHeader("Add a new journey", systemImage: "plus.circle")
                         }
                     }
+
+                    if !store.stations.isEmpty {
+                        Section {
+                            ForEach(store.stations) { station in
+                                Button { store.send(.stationTapped(station)) } label: {
+                                    stationRow(station)
+                                }
+                                .buttonStyle(.plain)
+                                .listRowBackground(Color.clear)
+                            }
+                        } header: {
+                            sectionHeader("Stations", systemImage: "building.columns")
+                        }
+                    }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
@@ -307,7 +323,9 @@ struct BottomSheetView: View {
                     } else {
                         Image(systemName: "magnifyingglass")
                             .foregroundStyle(.tertiary)
-                        Text("No results — check the train number")
+                        Text(store.hasSearchFailed
+                             ? "Search unavailable — check your connection"
+                             : "No results — check the number or the station")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
@@ -330,11 +348,11 @@ struct BottomSheetView: View {
                                 .frame(maxWidth: 60)
                                 .padding(.bottom, 8)
                         }
-                        Text(store.isSearchingAPI ? "Searching..." : "No results")
+                        Text(store.isSearchingAPI ? "Searching..." : store.hasSearchFailed ? "Search unavailable" : "No results")
                             .font(.title2)
                             .fontWeight(.bold)
                         if !store.isSearchingAPI {
-                            Text("Check the train number")
+                            Text(store.hasSearchFailed ? "Check your connection, then try again." : "Check the train number or the station")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
@@ -344,6 +362,19 @@ struct BottomSheetView: View {
                 }
             }
         }
+    }
+
+    private func stationRow(_ station: TransitStation) -> some View {
+        HStack {
+            Text(verbatim: station.name)
+                .font(.headline)
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
     }
 
     // MARK: - Friends Tab

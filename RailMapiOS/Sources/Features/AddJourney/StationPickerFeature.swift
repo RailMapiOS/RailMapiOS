@@ -24,6 +24,9 @@ struct StationPickerFeature {
         var arrivalStation: String?
         var pickerMode: PickerModeStation = .pickUpDeparture
         var cityNames: [String: String] = [:]
+        /// The day the train starts, when it is already known: the train was
+        /// picked among the departures of that day.
+        var day: Date?
 
         // MARK: - Computed card data
 
@@ -68,6 +71,8 @@ struct StationPickerFeature {
         @CasePathable
         enum Delegate {
             case stationsConfirmed(DateRow)
+            /// The day is known too: nothing else to ask.
+            case stationsAndDayConfirmed(DateRow)
         }
     }
 
@@ -113,10 +118,10 @@ struct StationPickerFeature {
 
             case .confirmTapped:
                 guard let depID = state.departureStation, let arrID = state.arrivalStation else { return .none }
-                var dateRow = DateRow(journeyId: state.journey.id, date: Date(), journey: state.journey)
+                var dateRow = DateRow(journeyId: state.journey.id, date: state.day ?? Date(), journey: state.journey)
                 dateRow.departureStationID = depID
                 dateRow.arrivalStationID = arrID
-                return .send(.delegate(.stationsConfirmed(dateRow)))
+                return .send(.delegate(state.day == nil ? .stationsConfirmed(dateRow) : .stationsAndDayConfirmed(dateRow)))
 
             case .cityNameResolved(let stopPointID, let city):
                 state.cityNames[stopPointID] = city

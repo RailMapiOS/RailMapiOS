@@ -138,11 +138,9 @@ struct VehicleJourney: Codable, Identifiable, Hashable {
 }
 
 extension VehicleJourney {
-    /// The brand SNCF writes in its stop ids: `StopPoint:OCETGV INOUI-87686006`
-    /// gives `INOUI`. Nil for the networks that do not.
+    /// The brand of the train, or its operator.
     var company: String? {
-        guard let parts = stopTimes.first?.stopPoint.id.components(separatedBy: " "), parts.count > 1 else { return nil }
-        return parts[1].components(separatedBy: "-").first
+        TransitNetwork.company(source: source, stopID: stopTimes.first?.stopPoint.id)
     }
 }
 
