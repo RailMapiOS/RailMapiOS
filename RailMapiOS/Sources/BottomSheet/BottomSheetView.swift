@@ -191,12 +191,12 @@ struct BottomSheetView: View {
                         }
                     }
 
-                    // 2) Delayed / Cancelled — orange pastille (delay) or red (cancelled)
+                    // 2) Delayed / Cancelled
                     if !store.delayedJourneys.isEmpty {
                         Section {
                             journeyRows(store.delayedJourneys)
                         } header: {
-                            sectionHeader("Delayed", systemImage: "clock.badge.exclamationmark.fill")
+                            sectionHeader("Delayed", systemImage: "clock")
                         }
                     }
 
@@ -255,21 +255,8 @@ struct BottomSheetView: View {
         .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
     }
 
-    /// Derives the badge to overlay on a row from its realtime status.
-    /// View-side equivalent of the same-named computation in the reducer
-    /// state — kept here because TCA's @ObservableState dynamic-member
-    /// lookup forwards properties but not methods.
-    private func badge(from status: RealtimeStatus?) -> SavedJourneyBadge? {
-        guard let status else { return nil }
-        if status.isCancelled { return .cancelled }
-        let delaySec = status.arrivalDelaySeconds ?? 0
-        guard delaySec >= 60 else { return nil }
-        return .delayed(minutes: delaySec / 60)
-    }
-
-    /// Common row builder for all 4 priority sections. The badge (delayed
-    /// or cancelled) is derived per-journey from the realtime status; rows
-    /// in archived sections are dimmed for visual hierarchy.
+    /// Common row builder for all 4 priority sections. Rows in archived
+    /// sections are dimmed for visual hierarchy.
     @ViewBuilder
     private func journeyRows(_ journeys: [Journey], dimmed: Bool = false) -> some View {
         ForEach(journeys, id: \.persistentModelID) { journey in
@@ -278,11 +265,6 @@ struct BottomSheetView: View {
                 journey: journey,
                 realtimeStatus: status
             )
-            .overlay(alignment: .topTrailing) {
-                if let badge = badge(from: status) {
-                    badge.view.padding(8)
-                }
-            }
             .opacity(dimmed ? 0.65 : 1)
             .onTapGesture { store.send(.journeyTapped(journey)) }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {

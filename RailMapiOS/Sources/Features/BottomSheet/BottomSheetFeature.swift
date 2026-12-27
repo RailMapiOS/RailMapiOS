@@ -107,7 +107,7 @@ struct BottomSheetFeature {
 
         /// True when the journey has any positive arrival delay or is
         /// cancelled, AND the user hasn't dismissed the alert banner.
-        /// Used both for section filtering and to derive the row badge.
+        /// Used for section filtering.
         func hasDelayOrCancellation(_ journey: Journey) -> Bool {
             guard journey.refundBannerDismissed != true,
                   let id = journey.id,
@@ -115,15 +115,6 @@ struct BottomSheetFeature {
             else { return false }
             if status.isCancelled { return true }
             return (status.arrivalDelaySeconds ?? 0) >= 60
-        }
-
-        /// Returns the badge to render on a row, if any.
-        func badge(for journey: Journey) -> SavedJourneyBadge? {
-            guard let id = journey.id, let status = realtimeUpdates[id] else { return nil }
-            if status.isCancelled { return .cancelled }
-            let delaySec = status.arrivalDelaySeconds ?? 0
-            guard delaySec >= 60 else { return nil }
-            return .delayed(minutes: delaySec / 60)
         }
 
         private func byStartDateAscending(_ a: Journey, _ b: Journey) -> Bool {

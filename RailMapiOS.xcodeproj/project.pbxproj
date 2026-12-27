@@ -113,7 +113,6 @@
 		60FC7662873BC4F83C992F36 /* TrainService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2066B5F7886F716C406D18E /* TrainService.swift */; };
 		616DFDC781C5B4F72AED3D26 /* TrainIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABC6762BE7529F0F88A22AE3 /* TrainIcon.swift */; };
 		618EE19BAFFF4C0C5C86893D /* BookingReferenceAlert.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6705D2DD742F7064C1140F0 /* BookingReferenceAlert.swift */; };
-		64195B474766902AFA5FC51F /* SavedJourneyBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23A8655856D99996A4EAC6B2 /* SavedJourneyBadge.swift */; };
 		6425DF6A78F603CFEB4BE2B2 /* ClaimRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE8F3B56AE6FFD5DAEA9434D /* ClaimRegistry.swift */; };
 		64BC63134C8B7FF07BCC3EAD /* VehicleJourney+Times.swift in Sources */ = {isa = PBXBuildFile; fileRef = 966343AE288D03E49790DCEE /* VehicleJourney+Times.swift */; };
 		64C789BDEF46BA6D85318E5B /* DatePickerFeature.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25A855A2EEF61673ED417B59 /* DatePickerFeature.swift */; };
@@ -176,7 +175,6 @@
 		929574B644AE4B137ED4A934 /* SNCFG30InternationalRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C37579CC1D5EE5A5BC1CBE8 /* SNCFG30InternationalRules.swift */; };
 		92C6F122F9BCAE24BBA27DC9 /* DurationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97A09DBFF61D413960ACAD42 /* DurationView.swift */; };
 		9319BBF0DFB7A36FB1018EA3 /* ClaimRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C100DB417586BFE122BCD1C2 /* ClaimRules.swift */; };
-		93605A191268B288D2C3EFA3 /* SavedJourneyBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23A8655856D99996A4EAC6B2 /* SavedJourneyBadge.swift */; };
 		94A346A88DD11355AF10490B /* CFFRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EB7444544C6BC958E7986CC /* CFFRules.swift */; };
 		94A903755753C080FFDBFA05 /* DatePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 293B08E4B735257A48FC4B68 /* DatePickerView.swift */; };
 		95EFD415BC1D9E3CF27C73FF /* OHHTTPStubs in Frameworks */ = {isa = PBXBuildFile; productRef = 654DEFF4907B41BA6448E4AC /* OHHTTPStubs */; };
@@ -359,7 +357,6 @@
 		1F74C87AF4459B73A614AC91 /* TransitStation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitStation.swift; sourceTree = "<group>"; };
 		2348309E9F0096DABA0C1F2C /* MockJourneyFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockJourneyFactory.swift; sourceTree = "<group>"; };
 		239A93E21DF92D2CBB37F7E3 /* JourneyFilterService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JourneyFilterService.swift; sourceTree = "<group>"; };
-		23A8655856D99996A4EAC6B2 /* SavedJourneyBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedJourneyBadge.swift; sourceTree = "<group>"; };
 		2425E98306760391C7732ADC /* JourneyRowViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JourneyRowViewModel.swift; sourceTree = "<group>"; };
 		25A855A2EEF61673ED417B59 /* DatePickerFeature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatePickerFeature.swift; sourceTree = "<group>"; };
 		26715D26F442F91E5006F92F /* JourneyDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JourneyDetails.swift; sourceTree = "<group>"; };
@@ -961,7 +958,6 @@
 				D4AF211120BE9EC3EE9133AB /* JourneyRowDataSource.swift */,
 				FB9088CEFBBCAE271DBA6F8A /* JourneyRowView.swift */,
 				2425E98306760391C7732ADC /* JourneyRowViewModel.swift */,
-				23A8655856D99996A4EAC6B2 /* SavedJourneyBadge.swift */,
 			);
 			path = BottomSheet;
 			sourceTree = "<group>";
@@ -1276,7 +1272,6 @@
 				567A990DEF4D80F08511CA18 /* JourneyRowDataSource.swift in Sources */,
 				A0F766F01C42B7F6BF394B85 /* JourneyRowView.swift in Sources */,
 				66D54993D3CB6EE955AFF9D3 /* JourneyRowViewModel.swift in Sources */,
-				93605A191268B288D2C3EFA3 /* SavedJourneyBadge.swift in Sources */,
 				C49B962A8A08B9A78513906A /* APIConfiguration.swift in Sources */,
 				993917CAD8E0817E4983CF2B /* APIKeys.example.swift in Sources */,
 				23F4EBE051EF33F1001A2617 /* APIKeys.swift in Sources */,
@@ -1410,7 +1405,6 @@
 				E1BAFCB9D9EA0B36CC59EDA3 /* JourneyRowDataSource.swift in Sources */,
 				5F6736A4B03512CEB8B8C362 /* JourneyRowView.swift in Sources */,
 				3A5657395F050D1BF7DEBA9A /* JourneyRowViewModel.swift in Sources */,
-				64195B474766902AFA5FC51F /* SavedJourneyBadge.swift in Sources */,
 				5511B9B7D0F1DE9106E0CFBC /* APIConfiguration.swift in Sources */,
 				DF6DAF40F8DB441BE116EA68 /* APIKeys.example.swift in Sources */,
 				6B930D846D6F0B31C60AB857 /* APIKeys.swift in Sources */,

@@ -108,6 +108,37 @@ struct RefundClaimTests {
         #expect(state.showsRefundClaim(at: Self.end.addingTimeInterval(45 * 60)))
     }
 
+    // MARK: - Times
+
+    @Test("The detail counts down to the delayed times")
+    func countsDownWithDelay() {
+        let journey = makeJourney(delayMinutes: 45)
+        var status = RealtimeStatus(tripID: "trip", lastUpdated: Self.start)
+        status.departureDelaySeconds = 10 * 60
+        status.arrivalDelaySeconds = 45 * 60
+        var state = JourneyDetailFeature.State(journey: journey, realtimeStatus: status)
+
+        #expect(state.progress(at: Self.start) == .departs(inMinutes: 10))
+        #expect(state.progress(at: Self.end) == .arrives(inMinutes: 45))
+        #expect(state.progress(at: Self.end.addingTimeInterval(45 * 60)) == .completed)
+
+        state.realtimeStatus?.isCancelled = true
+        #expect(state.progress(at: Self.start) == .cancelled)
+    }
+
+    @Test("The detail keeps the schedule without a delay, or when early", arguments: [nil, 0, -300])
+    func countsDownOnSchedule(delay: Int?) {
+        let journey = makeJourney(delayMinutes: 0)
+        var status = RealtimeStatus(tripID: "trip", lastUpdated: Self.start)
+        status.departureDelaySeconds = delay
+        status.arrivalDelaySeconds = delay
+        let state = JourneyDetailFeature.State(journey: journey, realtimeStatus: status)
+
+        #expect(state.expectedDeparture == Self.start)
+        #expect(state.expectedArrival == Self.end)
+        #expect(state.progress(at: Self.end) == .completed)
+    }
+
     // MARK: - List
 
     @Test("Only late, arrived journeys that can still be claimed are listed")

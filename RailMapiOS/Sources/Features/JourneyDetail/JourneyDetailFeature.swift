@@ -48,6 +48,35 @@ struct JourneyDetailFeature {
             journey.stops?.count ?? 0
         }
 
+        // MARK: - Times, delay included
+
+        var departureDelayMinutes: Int { max(0, (realtimeStatus?.departureDelaySeconds ?? 0) / 60) }
+        var arrivalDelayMinutes: Int { max(0, (realtimeStatus?.arrivalDelaySeconds ?? 0) / 60) }
+
+        /// When the train leaves and arrives, as far as RailMap knows: the
+        /// schedule plus the delay.
+        var expectedDeparture: Date? {
+            journey.startDate?.addingTimeInterval(TimeInterval(departureDelayMinutes * 60))
+        }
+        var expectedArrival: Date? {
+            journey.endDate?.addingTimeInterval(TimeInterval(arrivalDelayMinutes * 60))
+        }
+
+        enum Progress: Equatable {
+            case departs(inMinutes: Int)
+            case arrives(inMinutes: Int)
+            case completed
+            case cancelled
+        }
+
+        func progress(at now: Date) -> Progress? {
+            if realtimeStatus?.isCancelled == true { return .cancelled }
+            guard let departure = expectedDeparture, let arrival = expectedArrival else { return nil }
+            if now < departure { return .departs(inMinutes: Int(departure.timeIntervalSince(now) / 60)) }
+            if now < arrival { return .arrives(inMinutes: Int(arrival.timeIntervalSince(now) / 60)) }
+            return .completed
+        }
+
         // MARK: - Refund eligibility (derived)
 
         /// Rules for this journey's operator (SNCF G30, OUIGO, …).
