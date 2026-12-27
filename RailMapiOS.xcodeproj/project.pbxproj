@@ -40,6 +40,7 @@
 		176DD7CD1738CCD762116CED /* ConfirmationFeature.swift in Sources */ = {isa = PBXBuildFile; fileRef = F540824B26617A0E7184A4AE /* ConfirmationFeature.swift */; };
 		17E03D577C68746262C238AC /* TransitStation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F74C87AF4459B73A614AC91 /* TransitStation.swift */; };
 		1AF0CAF9CDD935A52CADDAC6 /* StationPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F964E4E8A300A519005EC01 /* StationPickerView.swift */; };
+		1C12BA8314F1B93C3ACFD532 /* JourneyStorageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D92411DF7482014F1FBACEB /* JourneyStorageTests.swift */; };
 		1EA777D47D96F85EDAA8C246 /* OHHTTPStubsSwift in Frameworks */ = {isa = PBXBuildFile; productRef = E6FB2C5FFD7C2900CF0A7C74 /* OHHTTPStubsSwift */; };
 		20436856894A9A7A26A0E56A /* OperatorContact.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7435FD5F302C35E63DA489E /* OperatorContact.swift */; };
 		21991ED9C3521272CDBA4E13 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 0031F231D734849B7FFD67C8 /* LaunchScreen.storyboard */; };
@@ -367,6 +368,7 @@
 		293B08E4B735257A48FC4B68 /* DatePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatePickerView.swift; sourceTree = "<group>"; };
 		29DCC8711A5AFE25FCDDD699 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		2A70D6155D25C08F8F9B1008 /* AccountFeature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountFeature.swift; sourceTree = "<group>"; };
+		2D92411DF7482014F1FBACEB /* JourneyStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JourneyStorageTests.swift; sourceTree = "<group>"; };
 		2DDA5976FF900E08791F4B10 /* VehicleJourneyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleJourneyService.swift; sourceTree = "<group>"; };
 		302BBD5AEA747C4A93507702 /* OperatorContactsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperatorContactsCard.swift; sourceTree = "<group>"; };
 		30913B157AB7A1BEA75C5D74 /* RailMapiOSDebug.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RailMapiOSDebug.entitlements; sourceTree = "<group>"; };
@@ -914,6 +916,7 @@
 			isa = PBXGroup;
 			children = (
 				0137DA994BF89BA9FFD85894 /* JourneyCoordinateParsingTests.swift */,
+				2D92411DF7482014F1FBACEB /* JourneyStorageTests.swift */,
 				CBD371C5E2BF3A5EE3E5A92D /* MapRouteMatchingTests.swift */,
 				EC39C28F4A9D0A70E299F495 /* OnDeviceBackendTests.swift */,
 				00CA121AE3368D1FAFC2AA87 /* RealtimeOutcomeTests.swift */,
@@ -1523,6 +1526,7 @@
 				0B309A1E1D3732AB13D469F1 /* AccessibilityID.swift in Sources */,
 				68E95BD4B9CD0DA9E51868FF /* Logger.swift in Sources */,
 				604392DEAA031D1B102B8D3B /* JourneyCoordinateParsingTests.swift in Sources */,
+				1C12BA8314F1B93C3ACFD532 /* JourneyStorageTests.swift in Sources */,
 				3A635EC1460CDCDD942DFED2 /* MapRouteMatchingTests.swift in Sources */,
 				7B205CE11338E9D85F5B4E7E /* OnDeviceBackendTests.swift in Sources */,
 				3CD3016C6F8E344BF352ECF8 /* RealtimeOutcomeTests.swift in Sources */,
