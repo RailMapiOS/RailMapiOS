@@ -61,7 +61,7 @@ struct StationPickerView: View {
             HStack(spacing: 8) {
                 if let company = store.journey.company {
                     CompanyLogo(company, size: CGSize(width: 28, height: 28))
-                    Text("\(company) \(store.journey.headsign)")
+                    Text(verbatim: [company, store.journey.headsign].filter { !$0.isEmpty }.joined(separator: " "))
                         .font(.subheadline)
                         .fontWeight(.semibold)
                 }

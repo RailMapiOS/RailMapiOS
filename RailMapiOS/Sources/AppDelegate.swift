@@ -20,8 +20,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
-    // The timetables can take 250 MB. They are read again from the disk in a
-    // fraction of a second, so there is no point in holding them for long.
+    // The timetables are read again from the disk in a fraction of a second, so
+    // there is no point in holding them for long.
 
     func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
         Task { await OnDeviceBackend.store.freeMemory() }

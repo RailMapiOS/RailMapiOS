@@ -20,6 +20,9 @@ struct BackendPolicy: Equatable, Sendable {
     var standard: BackendChoice
     /// Networks that do not follow `standard`.
     var bySource: [String: BackendChoice] = [:]
+    /// Who searches by station. One backend for all networks: a station is
+    /// often served by several.
+    var stations = BackendChoice.onDevice
 
     func choice(for source: String) -> BackendChoice {
         bySource[source] ?? standard
@@ -28,9 +31,10 @@ struct BackendPolicy: Equatable, Sendable {
     static var current: BackendPolicy {
         var policy = BackendPolicy(standard: .api, bySource: [
             // RailMapAPI does not have Eurostar, and does not find Renfe trains
-            // by their number.
+            // by their number. Trenitalia trains have none.
             TransitNetwork.eurostar.rawValue: .onDevice,
-            TransitNetwork.renfe.rawValue: .onDevice
+            TransitNetwork.renfe.rawValue: .onDevice,
+            TransitNetwork.trenitaliaFrance.rawValue: .onDevice
         ])
         #if DEBUG
         if let choice = debugChoice {
@@ -70,6 +74,14 @@ struct TransitRouter: Sendable {
         let choice = policy().choice(for: source)
         guard let backend = backends[choice] else {
             throw TransitError.backendUnavailable(choice, source: source)
+        }
+        return backend
+    }
+
+    func stationBackend() throws -> any TransitBackend {
+        let choice = policy().stations
+        guard let backend = backends[choice] else {
+            throw TransitError.backendUnavailable(choice, source: "stations")
         }
         return backend
     }

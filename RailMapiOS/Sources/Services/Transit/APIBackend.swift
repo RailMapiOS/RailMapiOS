@@ -26,6 +26,11 @@ struct APIBackend: TransitBackend {
         }
     }
 
+    // RailMapAPI has no public route for stations yet.
+    func stations(matching text: String) async throws -> [TransitStation] { throw TransitError.notSupported }
+    func departures(from station: TransitStation, on day: Date) async throws -> [StationDeparture] { throw TransitError.notSupported }
+    func vehicleJourney(of departure: StationDeparture) async throws -> VehicleJourney { throw TransitError.notSupported }
+
     func tripUpdate(tripID: String, source: String) async throws -> TripUpdateDTO? {
         try await realtime.fetchTripUpdate(tripID: tripID, source: source)
     }

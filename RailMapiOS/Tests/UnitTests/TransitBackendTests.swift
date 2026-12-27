@@ -102,6 +102,11 @@ private struct StubBackend: TransitBackend {
     func vehicleJourneys(trainNumber: String, source: String) async throws -> [VehicleJourney] {
         [.sample(id: name, headsign: trainNumber, source: source)]
     }
+    func stations(matching text: String) async throws -> [TransitStation] { [TransitStation(name: name, stops: [:])] }
+    func departures(from station: TransitStation, on day: Date) async throws -> [StationDeparture] { [] }
+    func vehicleJourney(of departure: StationDeparture) async throws -> VehicleJourney {
+        .sample(id: name, headsign: "", source: departure.source)
+    }
     func tripUpdate(tripID: String, source: String) async throws -> TripUpdateDTO? { nil }
     func vehiclePosition(tripID: String, source: String) async throws -> VehiclePositionDTO? { nil }
     func alerts(source: String, tripID: String?) async throws -> [AlertDTO] { [] }

@@ -15,6 +15,7 @@ struct BottomSheetFeature {
     @Reducer(state: .equatable)
     enum Path {
         case journeyDetail(JourneyDetailFeature)
+        case departures(DeparturesFeature)
         case stationPicker(StationPickerFeature)
         case datePicker(DatePickerFeature)
         case confirmation(ConfirmationFeature)
@@ -34,6 +35,9 @@ struct BottomSheetFeature {
         var searchResults: [SearchResult] = []
         /// All raw trips from the last search, used by the station picker flow.
         var rawSearchTrips: [VehicleJourney] = []
+        /// Stations found, when the text is not a train number.
+        var stations: [TransitStation] = []
+        var hasSearchFailed: Bool = false
 
         // Journeys
         var allJourneys: [Journey] = []
@@ -127,10 +131,10 @@ struct BottomSheetFeature {
         /// Lock the sheet in large mode during the add-journey flow or when search has results.
         /// Journey detail (read-only view of a saved journey) is NOT considered the add flow.
         var isInAddJourneyFlow: Bool {
-            if !searchResults.isEmpty { return true }
+            if !searchResults.isEmpty || !stations.isEmpty { return true }
             return path.contains { element in
                 switch element {
-                case .stationPicker, .datePicker, .confirmation: return true
+                case .departures, .stationPicker, .datePicker, .confirmation: return true
                 case .journeyDetail: return false
                 }
             }
@@ -147,6 +151,8 @@ struct BottomSheetFeature {
             lhs.searchText == rhs.searchText &&
             lhs.isSearchPresented == rhs.isSearchPresented &&
             lhs.isSearchingAPI == rhs.isSearchingAPI &&
+            lhs.stations == rhs.stations &&
+            lhs.hasSearchFailed == rhs.hasSearchFailed &&
             lhs.filteredJourneys.compactMap(\.id) == rhs.filteredJourneys.compactMap(\.id) &&
             // Critical: drives the Delayed/Cancelled section + per-row badge
             // and strikethrough times. Skipping it here means SwiftUI never
@@ -171,7 +177,9 @@ struct BottomSheetFeature {
         // Search
         case searchTextChanged(String)
         case searchResultsReceived([VehicleJourney])
+        case stationsReceived([TransitStation])
         case searchFailed
+        case stationTapped(TransitStation)
         case searchResultTapped(SearchResult)
 
         // Journeys
@@ -199,6 +207,7 @@ struct BottomSheetFeature {
     // MARK: - Dependencies
 
     @Dependency(\.vehicleJourneyClient) var vehicleJourneyClient
+    @Dependency(\.stationClient) var stationClient
     @Dependency(\.journeyFilterClient) var journeyFilter
     @Dependency(\.userStorageClient) var userStorage
     @Dependency(\.dataControllerClient) var dataController
@@ -233,21 +242,37 @@ struct BottomSheetFeature {
                 state.searchText = text
                 state.filteredJourneys = journeyFilter.filterJourneys(state.allJourneys, text)
 
+                state.hasSearchFailed = false
+
                 // Cancel inflight search if text empty or tab not search
                 guard !text.isEmpty, state.selectedTab == .search else {
                     state.isSearchingAPI = false
-                    state.searchResults = []
-                    state.rawSearchTrips = []
+                    clearResults(&state)
                     return .cancel(id: CancelID.search)
                 }
 
-                // Pre-flight: parse the input. If unparseable → no API call.
+                // Not a train number: a station.
                 guard let identifier = trainParser.parse(text) else {
-                    state.isSearchingAPI = false
                     state.searchResults = []
                     state.rawSearchTrips = []
-                    return .cancel(id: CancelID.search)
+                    // One letter would match half of the stations.
+                    guard text.filter(\.isLetter).count > 1 else {
+                        state.isSearchingAPI = false
+                        state.stations = []
+                        return .cancel(id: CancelID.search)
+                    }
+                    state.isSearchingAPI = true
+                    return .run { send in
+                        do {
+                            await send(.stationsReceived(try await stationClient.stations(text)))
+                        } catch {
+                            await send(.searchFailed)
+                        }
+                    }
+                    .debounce(id: CancelID.search, for: .milliseconds(300), scheduler: DispatchQueue.main)
+                    .cancellable(id: CancelID.search, cancelInFlight: true)
                 }
+                state.stations = []
 
                 let source = (identifier.service.network ?? .fallback).rawValue
                 let trainNumber = identifier.number
@@ -279,10 +304,23 @@ struct BottomSheetFeature {
                 state.path.append(.stationPicker(StationPickerFeature.State(journey: result.representative)))
                 return .none
 
+            case .stationsReceived(let stations):
+                state.isSearchingAPI = false
+                state.stations = stations
+                if !stations.isEmpty, state.sheetSize != .large {
+                    state.sheetSize = .large
+                }
+                return .none
+
+            case .stationTapped(let station):
+                state.sheetSize = .large
+                state.path.append(.departures(DeparturesFeature.State(station: station, day: Date())))
+                return .none
+
             case .searchFailed:
                 state.isSearchingAPI = false
-                state.searchResults = []
-                state.rawSearchTrips = []
+                state.hasSearchFailed = true
+                clearResults(&state)
                 return .none
 
             // MARK: Journeys
@@ -361,6 +399,19 @@ struct BottomSheetFeature {
                 )))
                 return .none
 
+            case .path(.element(_, action: .departures(.delegate(.trainPicked(let journey, let departure))))):
+                state.path.append(.stationPicker(StationPickerFeature.State(
+                    journey: journey,
+                    departureStation: departure.stopID,
+                    pickerMode: .dropOffArrival,
+                    day: departure.firstDay
+                )))
+                return .none
+
+            case .path(.element(_, action: .stationPicker(.delegate(.stationsAndDayConfirmed(let dateRow))))):
+                state.path.append(.confirmation(ConfirmationFeature.State(pickedJourney: dateRow)))
+                return .none
+
             case .path(.element(_, action: .datePicker(.delegate(.dateSelected(let dateRow))))):
                 state.path.append(.confirmation(ConfirmationFeature.State(pickedJourney: dateRow)))
                 return .none
@@ -368,7 +419,7 @@ struct BottomSheetFeature {
             case .path(.element(_, action: .confirmation(.delegate(.journeyConfirmed)))):
                 state.path.removeAll()
                 state.searchText = ""
-                state.searchResults = []
+                clearResults(&state)
                 return .none
 
             case .path(.element(_, action: .journeyDetail(.delegate(.dismissed)))):
@@ -397,5 +448,11 @@ struct BottomSheetFeature {
         .forEach(\.path, action: \.path)
         .ifLet(\.$signIn, action: \.signIn) { SignInFeature() }
         .ifLet(\.$account, action: \.account) { AccountFeature() }
+    }
+
+    private func clearResults(_ state: inout State) {
+        state.searchResults = []
+        state.rawSearchTrips = []
+        state.stations = []
     }
 }

@@ -55,6 +55,36 @@ enum TransitNetwork: String, CaseIterable, Sendable {
     }
 }
 
+extension TransitNetwork {
+    /// The brand of a train, or its operator.
+    ///
+    /// SNCF writes its brands in its stop ids. The other networks have one each.
+    static func company(source: String?, stopID: String?) -> String? {
+        if let brand = stopID.flatMap(sncfBrand) { return brand }
+        switch source.flatMap(TransitNetwork.init(rawValue:)) {
+        case .eurostar: return "Eurostar"
+        case .renfe, .renfeCercanias: return "Renfe"
+        case .trenitaliaFrance: return "Trenitalia"
+        default: return nil
+        }
+    }
+
+    /// `StopPoint:OCETGV INOUI-87686006` gives `INOUI`.
+    private static func sncfBrand(stopID: String) -> String? {
+        guard let start = stopID.range(of: ":OCE"),
+              let end = stopID.range(of: "-", options: .backwards), start.upperBound < end.lowerBound
+        else { return nil }
+        let name = String(stopID[start.upperBound..<end.lowerBound])
+        switch name {
+        case "TGV INOUI": return "INOUI"
+        case "Train TER", "Car TER": return "TER"
+        case "INTERCITES de nuit": return "INTERCITES"
+        case "Train", "Navette", "Car à réservation": return "SNCF"
+        default: return name
+        }
+    }
+}
+
 extension Journey {
     /// The network to ask about this journey.
     var networkSource: String {

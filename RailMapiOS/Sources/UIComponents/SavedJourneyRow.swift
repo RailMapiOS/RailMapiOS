@@ -20,8 +20,9 @@ struct SavedJourneyRow: View {
 
     // MARK: - Computed display values
 
-    private var headsign: String { journey.headsign ?? "—" }
     private var company: String { journey.company ?? "—" }
+    /// The company alone when the network gives no number.
+    private var train: String { [company, journey.headsign].compactMap { $0 }.joined(separator: " ") }
 
     private var departureTime: String {
         Self.formatter.formatJourneyTime(journey.startDate)
@@ -119,7 +120,7 @@ struct SavedJourneyRow: View {
     private var header: some View {
         HStack(spacing: 8) {
             CompanyLogo(company, size: CGSize(width: 26, height: 26))
-            Text("\(company) \(headsign)")
+            Text(verbatim: train)
                 .font(.subheadline)
                 .fontWeight(.semibold)
                 .foregroundStyle(.secondary)

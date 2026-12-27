@@ -113,7 +113,8 @@ final class DataService {
         journey.id = UUID()
         journey.startDate = model.startDate
         journey.endDate = model.endDate
-        journey.headsign = model.headsign
+        // Some networks publish no number.
+        journey.headsign = model.headsign.isEmpty ? nil : model.headsign
         journey.idVehiculeJourney = model.idVehicleJourney
         journey.company = model.company
         journey.source = model.source

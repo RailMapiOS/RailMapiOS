@@ -63,11 +63,13 @@ struct JourneyInfoView: View {
     var body: some View {
         HStack(alignment: .top) {
             if let headsign = headsign, let date = departureDate {
-                Text(headsign)
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.gray)
-                Text("• \(JourneyInfoView.dateFormatter.string(from: date).uppercased())")
+                if !headsign.isEmpty {
+                    Text(headsign)
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.gray)
+                }
+                Text(verbatim: (headsign.isEmpty ? "" : "• ") + JourneyInfoView.dateFormatter.string(from: date).uppercased())
                     .font(.subheadline)
                     .fontWeight(.semibold)
                     .foregroundStyle(.gray)
