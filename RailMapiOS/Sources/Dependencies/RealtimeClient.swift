@@ -2,7 +2,7 @@
 //  RealtimeClient.swift
 //  RailMapiOS
 //
-//  Thin TCA adapter for RealtimeService.
+//  Follows trains, through the backend of their network.
 //
 
 import Dependencies
@@ -18,16 +18,16 @@ struct RealtimeClient {
 
 extension RealtimeClient: DependencyKey {
     static let liveValue: Self = {
-        let service = RealtimeService()
+        let router = TransitRouter.live
         return Self(
             fetchTripUpdate: { tripID, source in
-                try await service.fetchTripUpdate(tripID: tripID, source: source)
+                try await router.backend(for: source).tripUpdate(tripID: tripID, source: source)
             },
             fetchVehiclePosition: { tripID, source in
-                try await service.fetchVehiclePosition(tripID: tripID, source: source)
+                try await router.backend(for: source).vehiclePosition(tripID: tripID, source: source)
             },
             fetchAlerts: { source, tripID in
-                try await service.fetchAlerts(source: source, tripID: tripID)
+                try await router.backend(for: source).alerts(source: source, tripID: tripID)
             }
         )
     }()

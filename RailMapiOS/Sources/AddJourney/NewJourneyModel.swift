@@ -13,7 +13,9 @@ struct NewJourneyModel {
     var headsign: String
     var idVehicleJourney: String
     var company: String
-    
+    /// The network the journey was found in. Nil for the mocks.
+    var source: String?
+
     var stops: [NewStop]
     
     init(
@@ -22,6 +24,7 @@ struct NewJourneyModel {
         headsign: String,
         idVehicleJourney: String,
         company: String,
+        source: String? = nil,
         stops: [NewStop] = []
     ) {
         self.startDate = startDate
@@ -29,6 +32,7 @@ struct NewJourneyModel {
         self.headsign = headsign
         self.idVehicleJourney = idVehicleJourney
         self.company = company
+        self.source = source
         self.stops = stops
     }
 }

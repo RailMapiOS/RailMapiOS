@@ -74,7 +74,9 @@ struct VehicleJourney: Codable, Identifiable, Hashable {
     let trip: JourneyPattern
     let disruptions: [JSONAnyVJ]
     let headsign: String
-    
+    /// The network this journey was found in. Set by the backend that found it.
+    var source: String?
+
     enum CodingKeys: String, CodingKey {
         case id, name
         case journeyPattern = "journey_pattern"
@@ -104,7 +106,8 @@ struct VehicleJourney: Codable, Identifiable, Hashable {
         calendars: [VehicleCalendar],
         trip: JourneyPattern,
         disruptions: [JSONAnyVJ],
-        headsign: String
+        headsign: String,
+        source: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -116,6 +119,7 @@ struct VehicleJourney: Codable, Identifiable, Hashable {
         self.trip = trip
         self.disruptions = disruptions
         self.headsign = headsign
+        self.source = source
     }
     
     public init(from decoder: any Decoder) throws {
@@ -130,6 +134,15 @@ struct VehicleJourney: Codable, Identifiable, Hashable {
         self.trip = try container.decode(JourneyPattern.self, forKey: .trip)
         self.disruptions = try container.decode([JSONAnyVJ].self, forKey: .disruptions)
         self.headsign = try container.decode(String.self, forKey: .headsign)
+    }
+}
+
+extension VehicleJourney {
+    /// The brand SNCF writes in its stop ids: `StopPoint:OCETGV INOUI-87686006`
+    /// gives `INOUI`. Nil for the networks that do not.
+    var company: String? {
+        guard let parts = stopTimes.first?.stopPoint.id.components(separatedBy: " "), parts.count > 1 else { return nil }
+        return parts[1].components(separatedBy: "-").first
     }
 }
 

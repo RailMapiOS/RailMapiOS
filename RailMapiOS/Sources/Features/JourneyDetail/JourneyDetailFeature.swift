@@ -151,7 +151,7 @@ struct JourneyDetailFeature {
 
                 // Capture all needed scalars outside the escaping closure
                 // (Reducer state is `inout` and can't cross the await boundary).
-                let source = AppFeature.apiSource(for: state.journey)
+                let source = state.journey.networkSource
                 let depID = state.journeyStopID(.departure)
                 let arrID = state.journeyStopID(.arrival)
                 let routeUUID = state.journey.routeUUID

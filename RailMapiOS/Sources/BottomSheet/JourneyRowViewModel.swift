@@ -123,7 +123,7 @@ final class SearchJourneyDataSource: JourneyRowDataSource {
         self.dateFormatterService = dateFormatterService
 
         self.headsign = journey.headsign
-        self.company = Self.resolveCompany(from: journey)
+        self.company = journey.company ?? "N/A"
         self.duration = Self.calculateDuration(from: journey, formatter: dateFormatterService)
 
         if showOperatingDays {
@@ -239,20 +239,6 @@ final class SearchJourneyDataSource: JourneyRowDataSource {
             arrivalTime: formatter.formattedHour(from: arrStop?.arrivalTime ?? ""),
             arrivalColor: arrColor
         )
-    }
-
-    static func companyName(from journey: VehicleJourney) -> String? {
-        let name = resolveCompany(from: journey)
-        return name == "N/A" ? nil : name
-    }
-
-    private static func resolveCompany(from journey: VehicleJourney) -> String {
-        guard let stopPointId = journey.stopTimes.first?.stopPoint.id else { return "N/A" }
-        let parts = stopPointId.components(separatedBy: " ")
-        if parts.count > 1, let company = parts[1].components(separatedBy: "-").first {
-            return company
-        }
-        return "N/A"
     }
 
     private static func calculateDuration(

@@ -2,7 +2,7 @@
 //  VehicleJourneyClient.swift
 //  RailMapiOS
 //
-//  Thin TCA adapter for VehicleJourneyService.
+//  Finds trains, through the backend of their network.
 //
 
 import Dependencies
@@ -18,9 +18,10 @@ struct VehicleJourneyClient {
 
 extension VehicleJourneyClient: DependencyKey {
     static let liveValue: Self = {
+        let router = TransitRouter.live
         let service = VehicleJourneyService()
         return Self(
-            fetchVehicleJourneys: { try await service.fetchVehicleJourneys(headsign: $0, source: $1) },
+            fetchVehicleJourneys: { try await router.backend(for: $1).vehicleJourneys(trainNumber: $0, source: $1) },
             fetchTrainInfo: { try await service.fetchTrainInfo(trainNumber: $0, source: $1) },
             getPassageDays: { service.passageDays(from: $0) }
         )

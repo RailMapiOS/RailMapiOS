@@ -74,12 +74,4 @@ struct JourneyFilterService: Sendable {
         return containingBoth.max(by: { $0.stopTimes.count < $1.stopTimes.count })
             ?? journeys.max(by: { $0.stopTimes.count < $1.stopTimes.count })
     }
-
-    /// Resolves the company name from a VehicleJourney's first stop point ID.
-    func resolveCompany(from journey: VehicleJourney) -> String? {
-        guard let stopPointId = journey.stopTimes.first?.stopPoint.id else { return nil }
-        let parts = stopPointId.components(separatedBy: " ")
-        guard parts.count > 1 else { return nil }
-        return parts[1].components(separatedBy: "-").first
-    }
 }

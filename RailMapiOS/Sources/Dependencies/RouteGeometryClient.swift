@@ -2,7 +2,7 @@
 //  RouteGeometryClient.swift
 //  RailMapiOS
 //
-//  Thin TCA adapter for RouteGeometryService.
+//  Finds the shape of a journey, through the backend of its network.
 //
 
 import CoreLocation
@@ -18,9 +18,10 @@ struct RouteGeometryClient {
 
 extension RouteGeometryClient: DependencyKey {
     static let liveValue: Self = {
+        let router = TransitRouter.live
         let service = RouteGeometryService()
         return Self(
-            fetchRouteShape: { try await service.fetchRouteShape(trainNumber: $0, source: $1, tripID: $2) },
+            fetchRouteShape: { try await router.backend(for: $1).routeShape(trainNumber: $0, source: $1, tripID: $2) },
             fetchRouteGeometry: { try await service.fetchRouteGeometry(for: $0) }
         )
     }()

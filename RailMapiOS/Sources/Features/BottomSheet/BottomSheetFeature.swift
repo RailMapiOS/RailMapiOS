@@ -249,8 +249,7 @@ struct BottomSheetFeature {
                     return .cancel(id: CancelID.search)
                 }
 
-                // Use detected service's API source, or fall back to "sncf-ter".
-                let source = identifier.service.apiSourceIdentifier ?? "sncf-ter"
+                let source = (identifier.service.network ?? .fallback).rawValue
                 let trainNumber = identifier.number
 
                 state.isSearchingAPI = true

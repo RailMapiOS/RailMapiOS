@@ -17,7 +17,6 @@ struct JourneyFilterClient {
         _ departureStationID: String?,
         _ arrivalStationID: String?
     ) -> [DateRow] = { _, _, _ in [] }
-    var resolveCompany: @Sendable (_ journey: VehicleJourney) -> String? = { _ in nil }
 }
 
 extension JourneyFilterClient: DependencyKey {
@@ -25,8 +24,7 @@ extension JourneyFilterClient: DependencyKey {
         let service = JourneyFilterService()
         return Self(
             filterJourneys: { service.filter(journeys: $0, by: $1) },
-            buildDateRows: { service.buildDateRows(from: $0, departureStationID: $1, arrivalStationID: $2) },
-            resolveCompany: { service.resolveCompany(from: $0) }
+            buildDateRows: { service.buildDateRows(from: $0, departureStationID: $1, arrivalStationID: $2) }
         )
     }()
 }

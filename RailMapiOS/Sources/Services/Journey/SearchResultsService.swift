@@ -53,22 +53,19 @@ struct SearchResultsService: Sendable {
 
     // MARK: - Group key
 
-    /// A train is uniquely identified by `headsign + operator`.
-    /// All trips that share these are merged: same number, same operator = same train.
-    /// Different calendars / shorter sub-routes are considered variants of the same train.
-    private static func groupKey(for journey: VehicleJourney) -> String {
-        let operatorCode = operatorPrefix(from: journey)
-        return "\(operatorCode)|\(journey.headsign)"
-    }
-
-    /// Extracts the operator prefix from the first stop's stop point ID
-    /// (matching JourneyFilterService.resolveCompany logic).
-    private static func operatorPrefix(from journey: VehicleJourney) -> String {
-        guard let stopID = journey.stopTimes.first?.stopPoint.id else { return "?" }
-        let parts = stopID.components(separatedBy: " ")
-        if parts.count > 1, let prefix = parts[1].components(separatedBy: "-").first {
-            return prefix
+    /// All trips with the same number and operator are the same train: different
+    /// calendars and shorter sub-routes are variants of it.
+    ///
+    /// Some networks (Trenitalia) publish no number. Their trips are the same
+    /// train when they link the same stations at the same times.
+    static func groupKey(for journey: VehicleJourney) -> String {
+        let first = journey.stopTimes.first, last = journey.stopTimes.last
+        guard journey.headsign.isEmpty else {
+            let operatorCode = journey.company ?? first?.stopPoint.id ?? "?"
+            return "\(operatorCode)|\(journey.headsign)"
         }
-        return stopID
+        return [
+            journey.source, first?.stopPoint.id, first?.departureTime, last?.stopPoint.id, last?.arrivalTime
+        ].map { $0 ?? "?" }.joined(separator: "|")
     }
 }

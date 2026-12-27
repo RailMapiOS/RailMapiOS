@@ -107,6 +107,7 @@ final class DataService {
         journey.headsign = model.headsign
         journey.idVehiculeJourney = model.idVehicleJourney
         journey.company = model.company
+        journey.source = model.source
         journey.archived = false
         journey.stops = []
 
