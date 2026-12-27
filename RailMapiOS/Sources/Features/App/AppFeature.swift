@@ -51,6 +51,7 @@ struct AppFeature {
 
     @Dependency(\.mapClient) var mapClient
     @Dependency(\.realtimeClient) var realtimeClient
+    @Dependency(\.dataControllerClient) var dataController
     @Dependency(\.continuousClock) var clock
 
     /// Polling interval for GTFS-RT API fetches (per-journey trip updates + position + alerts).
@@ -78,6 +79,18 @@ struct AppFeature {
             // MARK: - Journeys sync (SwiftData → Map + BottomSheet)
 
             case .journeysLoaded(let journeys):
+                // Start from what was recorded on earlier runs: a journey that
+                // has already arrived will never be in the feed again, so its
+                // stored delay is the only one the list and the refund banner
+                // will ever get. Live data, when there is some, takes over in
+                // `.realtimeUpdateReceived`.
+                for journey in journeys {
+                    guard let id = journey.id, state.realtimeUpdates[id] == nil,
+                          let stored = journey.persistedRealtimeStatus
+                    else { continue }
+                    state.realtimeUpdates[id] = stored
+                    state.bottomSheet.realtimeUpdates[id] = stored
+                }
                 return .merge(
                     .send(.map(.journeysUpdated(journeys))),
                     .send(.bottomSheet(.journeysUpdated(journeys))),
@@ -149,11 +162,32 @@ struct AppFeature {
                 )
                 return .send(.map(.vehicleMarkersUpdated(markers)))
 
-            case .realtimeUpdateReceived(let id, let status):
+            case .realtimeUpdateReceived(let id, let received):
+                // A poll can know less than the one before it (stop already
+                // passed, trip already gone from the feed): keep what we knew.
+                let status = received.carryingForward(state.realtimeUpdates[id])
                 state.realtimeUpdates[id] = status
                 // Mirror into the bottom sheet so the saved-journey list can
                 // surface refund-eligible rows in their own priority section.
                 state.bottomSheet.realtimeUpdates[id] = status
+
+                // Record the outcome on the journey itself. Done here as well as
+                // in the store so the tracking window (`effectiveEndDate`)
+                // stretches on this very tick — a late train must stay tracked
+                // past its scheduled arrival, and that cannot wait for SwiftData
+                // to hand the change back.
+                var persistEffects: [Effect<Action>] = []
+                if let journey = state.bottomSheet.allJourneys.first(where: { $0.id == id }),
+                   journey.recordRealtimeOutcome(
+                       arrivalDelaySeconds: status.arrivalDelaySeconds,
+                       isCancelled: status.isCancelled
+                   ) {
+                    let delay = status.arrivalDelaySeconds
+                    let cancelled = status.isCancelled
+                    persistEffects.append(.run { _ in
+                        await dataController.saveRealtimeOutcome(id, delay, cancelled)
+                    })
+                }
                 let markers = Self.buildVehicleMarkers(
                     updates: state.realtimeUpdates,
                     journeys: state.bottomSheet.allJourneys,
@@ -181,7 +215,7 @@ struct AppFeature {
                     ))))
                 }
 
-                return .merge([.send(.map(.vehicleMarkersUpdated(markers)))] + refetchEffects)
+                return .merge([.send(.map(.vehicleMarkersUpdated(markers)))] + refetchEffects + persistEffects)
 
             // MARK: - Passthrough
 
