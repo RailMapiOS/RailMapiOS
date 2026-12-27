@@ -110,7 +110,8 @@ extension Timetable {
         }
 
         var departures: [TimetableDeparture] = []
-        for id in Set(ids) {
+        let station = Set(ids)
+        for id in station {
             let timeZone = timeZone(of: index.stop(id))
             for stopTime in index.stopTimes(atStop: id) where stopTime.pickupType != .notAvailable {
                 guard let time = stopTime.departure ?? stopTime.arrival, let trip = index.trip(stopTime.tripID) else { continue }
@@ -120,8 +121,13 @@ extension Timetable {
 
                     let stopTimes = index.stopTimes(forTrip: trip.tripID)
                     let next = stopTimes.filter { $0.stopSequenceNumber > stopTime.stopSequenceNumber }
-                    // Trains that end here take nobody.
-                    guard !next.isEmpty, let first = stopTimes.first else { continue }
+                    // Trains that end here take nobody, even when they stop
+                    // twice in the station. Those that go on are listed at
+                    // the last stop where one can board.
+                    guard let first = stopTimes.first,
+                          next.contains(where: { !station.contains($0.stopID) }),
+                          !next.prefix(while: { station.contains($0.stopID) }).contains(where: { $0.pickupType != .notAvailable })
+                    else { continue }
                     let firstTime = first.departure ?? first.arrival ?? time
                     let firstDate = start.addingTimeInterval(TimeInterval(firstTime.seconds))
                     departures.append(TimetableDeparture(
@@ -168,6 +174,8 @@ public enum StationName {
     /// The words of a text the user typed.
     public static func words(in text: String) -> [String] {
         text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+            // `King's Cross` is also written `KINGS CROSS`.
+            .replacing(/['’]s\b/, with: "s")
             .split { !$0.isLetter && !$0.isNumber }
             .map { $0 == "st" ? "saint" : String($0) }
     }

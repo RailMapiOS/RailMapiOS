@@ -21,6 +21,15 @@ import Testing
         #expect(try await stations().stations(matching: text).map(\.name) == [name])
     }
 
+    @Test("An apostrophe does not matter", arguments: [
+        ("King's Cross", "KINGS CROSS"), ("king’s", "KINGS CROSS"), ("kings cross", "King's Cross"),
+        ("gare de l'est", "Gare de l'Est"), ("est", "Gare de l’Est")
+    ])
+    func apostrophe(text: String, name: String) async throws {
+        let timetable = try await sample(stops: "stop_id,stop_name,stop_lat,stop_lon\nA,\(name),51.53,-0.12\nB,Lyon,45.76,4.86")
+        #expect(timetable.stations(matching: text).map(\.name) == [name])
+    }
+
     @Test("Nothing for an empty text or an unknown station", arguments: ["", " - ", "Gotham"])
     func nothing(text: String) async throws {
         #expect(try await stations().stations(matching: text).isEmpty)
@@ -69,6 +78,26 @@ import Testing
         #expect(departures.first?.number == "6123")
         #expect(timetable.departures(fromStops: ["A"], on: "2026-12-29").isEmpty)
         #expect(timetable.departures(fromStops: ["B"], on: "2026-12-28").isEmpty, "Trains that end here are left out")
+    }
+
+    @Test("In a station made of two stops, a train is listed once, and not when it ends there")
+    func twoStops() async throws {
+        let timetable = try await sample(
+            trips: "trip_id,route_id,service_id\nENDS,R,S\nGOES,R,S",
+            stops: sampleStops + "\nA2,Paris,48.84,2.37",
+            stopTimes: """
+            trip_id,stop_id,stop_sequence,arrival_time,departure_time
+            ENDS,B,1,06:00:00,06:00:00
+            ENDS,A,2,08:00:00,08:01:00
+            ENDS,A2,3,08:03:00,08:03:00
+            GOES,A,1,09:00:00,09:00:00
+            GOES,A2,2,09:03:00,09:04:00
+            GOES,B,3,11:00:00,11:00:00
+            """
+        )
+        let departures = timetable.departures(fromStops: ["A", "A2"], on: "2026-12-28")
+        #expect(departures.map(\.tripID) == ["GOES"])
+        #expect(departures.map(\.time) == ["09:04:00"])
     }
 
     @Test("Trains nobody can board are left out")
