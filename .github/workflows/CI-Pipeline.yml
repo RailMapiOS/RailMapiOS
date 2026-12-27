@@ -25,19 +25,26 @@ jobs:
   # reading the first one's DerivedData path — but each job gets a fresh
   # machine, so that path never existed there and everything was built twice.
   unit-tests:
-    # Standard GitHub-hosted runner, free on a public repository.
-    runs-on: macos-latest
+    # On the maintainer's own Mac. GitHub's free macOS runners were cancelling
+    # this job after 15 minutes in the queue ("capacity constraints" on macOS
+    # arm64), so it never ran. To go back, put `macos-latest` here and restore
+    # a step that selects Xcode.
+    #
+    # A self-hosted runner on a public repository runs whatever a pull request
+    # contains, on that Mac. So this job only takes pull requests from this
+    # repository, never from a fork. That line is a second lock, not the first:
+    # a fork can edit this file. The first lock is the repository setting that
+    # makes fork pull requests wait for approval before any workflow runs.
+    runs-on: [self-hosted, macOS, ARM64, railmap-mac]
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     needs: lint
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
-      # Not pinned to a version: runner images only keep one major Xcode, and
-      # the pin on 16.2 is what stopped this job from ever starting once the
-      # image moved on. The project needs Xcode 26.6 or later.
-      - name: Configuration Xcode
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
+      # The Mac's selected Xcode is used as is. The project needs 26.6 or later.
+      - name: Version de Xcode
+        run: xcodebuild -version
 
       # `APIKeys.swift` is git-ignored yet listed in the committed project, so
       # the build needs a file at that path. No test talks to the backend.
@@ -46,9 +53,9 @@ jobs:
           printf 'enum APIKeys {\n    static let railmapToken = "ci-placeholder"\n}\n' \
             > RailMapiOS/Sources/Configuration/APIKeys.swift
 
-      # An iPhone Pro (failing that, any iPhone) on the image's newest iOS
+      # An iPhone Pro (failing that, any iPhone) on the newest installed iOS
       # runtime, rather than a device name and OS version that go stale with
-      # every image update.
+      # every Xcode update.
       - name: Choix du simulateur
         id: simulator
         run: |
@@ -61,7 +68,7 @@ jobs:
               // (map(select(.name | startswith("iPhone"))) | first)
             | .udid')
           if [ -z "$udid" ] || [ "$udid" = "null" ]; then
-            echo "No iPhone simulator available on this image" >&2
+            echo "No iPhone simulator available on this machine" >&2
             xcrun simctl list devices available
             exit 1
           fi
@@ -71,17 +78,29 @@ jobs:
       # dependency versions instead of whatever is newest that day.
       # The macro flags are required on a machine where nobody has clicked
       # "Trust & Enable" for TCA's macros.
+      # DerivedData goes in the runner's temp folder, which is emptied after
+      # each job: every run is a clean build and nothing piles up on the Mac.
       - name: Build et tests unitaires
         run: |
           set -o pipefail
-          xcodebuild test \
+          # xcbeautify is optional on the Mac; without it, only warnings,
+          # errors and failing tests are printed.
+          if command -v xcbeautify > /dev/null; then
+            format=(xcbeautify --renderer github-actions)
+            quiet=()
+          else
+            format=(cat)
+            quiet=(-quiet)
+          fi
+          xcodebuild test "${quiet[@]}" \
             -workspace RailMapiOS.xcworkspace \
             -scheme RailMapiOS \
             -only-testing:RailMapiOSTests \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -skipMacroValidation \
             -skipPackagePluginValidation \
-            CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
+            CODE_SIGNING_ALLOWED=NO | "${format[@]}"
 
   # UI tests are not run here: `AddJourneyUITests` has its network stubbing
   # commented out, so it needs a live backend on 127.0.0.1:8080. Bring the job
