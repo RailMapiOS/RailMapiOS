@@ -33,7 +33,9 @@ struct MapFeature {
         case selectRoute(TrainRoute?)
         case clearRouteSelection
         case routeGeometryResolved(routeID: UUID, coordinates: [CLLocationCoordinate2D], source: String, journeyID: UUID?)
-        case routeGeometryFailed(routeID: UUID)
+        /// - Parameter isOffline: The request did not get through, and can later.
+        case routeGeometryFailed(routeID: UUID, isOffline: Bool)
+        case retryRouteGeometry(routeID: UUID)
         case vehicleMarkersUpdated([VehicleMarker])
         /// Refetch a route's geometry with a real GPS coordinate inserted as a
         /// waypoint between two stops. Used when a live train drifts off the
@@ -44,6 +46,14 @@ struct MapFeature {
     @Dependency(\.routeGeometryClient) var routeGeometry
     @Dependency(\.dataControllerClient) var dataController
     @Dependency(\.mapClient) var mapClient
+    @Dependency(\.continuousClock) var clock
+
+    /// How long to wait before asking again for a shape, without a network.
+    static let retryInterval: Duration = .seconds(60)
+
+    private enum CancelID: Hashable {
+        case retry(UUID)
+    }
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -80,8 +90,19 @@ struct MapFeature {
                 }
                 return .none
 
-            case .routeGeometryFailed:
-                return .none
+            case .routeGeometryFailed(let routeID, let isOffline):
+                // A journey can be added in a tunnel: it would keep its straight
+                // lines until the next launch.
+                guard isOffline else { return .none }
+                return .run { send in
+                    try await clock.sleep(for: Self.retryInterval)
+                    await send(.retryRouteGeometry(routeID: routeID))
+                }
+                .cancellable(id: CancelID.retry(routeID), cancelInFlight: true)
+
+            case .retryRouteGeometry(let routeID):
+                guard let route = state.trainRoutes.first(where: { $0.id == routeID }), Self.needsGeometry(route) else { return .none }
+                return resolveGeometry(of: route, in: state)
 
             case .vehicleMarkersUpdated(let markers):
                 state.vehicleMarkers = markers
@@ -111,7 +132,7 @@ struct MapFeature {
                             journeyID: journeyID
                         ))
                     } catch {
-                        await send(.routeGeometryFailed(routeID: routeID))
+                        await send(.routeGeometryFailed(routeID: routeID, isOffline: false))
                     }
                 }
             }
@@ -120,45 +141,46 @@ struct MapFeature {
 
     // MARK: - Geometry Resolution
 
+    /// Whether a route only has straight lines between its stops.
+    private static func needsGeometry(_ route: TrainRoute) -> Bool {
+        route.stopCoordinates.count >= 2 && route.routeCoordinates.count <= route.stopCoordinates.count
+    }
+
     private func resolveGeometries(for state: inout State) -> Effect<Action> {
-        let routesToResolve = state.trainRoutes.enumerated().filter { _, route in
-            route.stopCoordinates.count >= 2 && route.routeCoordinates.count <= route.stopCoordinates.count
-        }
+        .merge(state.trainRoutes.filter(Self.needsGeometry).map { resolveGeometry(of: $0, in: state) })
+    }
 
-        guard !routesToResolve.isEmpty else { return .none }
+    private func resolveGeometry(of route: TrainRoute, in state: State) -> Effect<Action> {
+        let routeID = route.id
+        let headsign = route.headsign
+        let stops = route.stopCoordinates
+        // Route ids are journey ids — matching on headsign resolved the
+        // wrong trip when two saved journeys share a train number, which
+        // also persisted the shape onto the wrong journey.
+        let matchingJourney = state.journeys.first { $0.id == routeID }
+        let journeyID = matchingJourney?.id
+        let source = matchingJourney?.networkSource ?? TransitNetwork.fallback.rawValue
+        // Exact trip so the backend returns THIS service's shape, not an
+        // arbitrary same-number variant (different stops/endpoint).
+        let tripID = matchingJourney?.idVehiculeJourney
 
-        return .merge(routesToResolve.map { _, route in
-            let routeID = route.id
-            let headsign = route.headsign
-            let stops = route.stopCoordinates
-            // Route ids are journey ids — matching on headsign resolved the
-            // wrong trip when two saved journeys share a train number, which
-            // also persisted the shape onto the wrong journey.
-            let matchingJourney = state.journeys.first { $0.id == routeID }
-            let journeyID = matchingJourney?.id
-            let source = matchingJourney?.networkSource ?? TransitNetwork.fallback.rawValue
-            // Exact trip so the backend returns THIS service's shape, not an
-            // arbitrary same-number variant (different stops/endpoint).
-            let tripID = matchingJourney?.idVehiculeJourney
-
-            return .run { send in
+        return .run { send in
+            do {
+                if let headsign {
+                    let result = try await routeGeometry.fetchRouteShape(headsign, source, tripID)
+                    await send(.routeGeometryResolved(routeID: routeID, coordinates: result.coordinates, source: result.shapeSource, journeyID: journeyID))
+                } else {
+                    let resolved = try await routeGeometry.fetchRouteGeometry(stops)
+                    await send(.routeGeometryResolved(routeID: routeID, coordinates: resolved, source: "signal-osrm", journeyID: journeyID))
+                }
+            } catch {
                 do {
-                    if let headsign {
-                        let result = try await routeGeometry.fetchRouteShape(headsign, source, tripID)
-                        await send(.routeGeometryResolved(routeID: routeID, coordinates: result.coordinates, source: result.shapeSource, journeyID: journeyID))
-                    } else {
-                        let resolved = try await routeGeometry.fetchRouteGeometry(stops)
-                        await send(.routeGeometryResolved(routeID: routeID, coordinates: resolved, source: "signal-osrm", journeyID: journeyID))
-                    }
+                    let fallback = try await routeGeometry.fetchRouteGeometry(stops)
+                    await send(.routeGeometryResolved(routeID: routeID, coordinates: fallback, source: "signal-osrm", journeyID: journeyID))
                 } catch {
-                    do {
-                        let fallback = try await routeGeometry.fetchRouteGeometry(stops)
-                        await send(.routeGeometryResolved(routeID: routeID, coordinates: fallback, source: "signal-osrm", journeyID: journeyID))
-                    } catch {
-                        await send(.routeGeometryFailed(routeID: routeID))
-                    }
+                    await send(.routeGeometryFailed(routeID: routeID, isOffline: error is URLError))
                 }
             }
-        })
+        }
     }
 }
