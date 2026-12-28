@@ -16,8 +16,9 @@ extension Schedule {
         case unreadable
     }
 
-    /// To change with the fields below, or what they mean.
-    private static let version: Int32 = 3
+    /// To change with the fields below, or what they mean, or when LocomoSwift
+    /// reads a feed better: files already on phones are then made again.
+    static let version: Int32 = 4
 
     func write(to url: URL) throws {
         var data = Data()

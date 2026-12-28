@@ -102,7 +102,7 @@ import Testing
         #expect(await server.requests.count == 1)
     }
 
-    @Test("A saved timetable that is damaged is made again, without a download")
+    @Test("A saved timetable that is damaged, or of an older app, is made again without a download")
     func damagedSave() async throws {
         let server = Server(try zip(number: "6123")), folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         _ = try await TimetableStore(folder: folder, download: server.download).timetable(for: .sample)
@@ -110,7 +110,12 @@ import Testing
             .first { $0.pathExtension == "timetable" })
         let original = try Data(contentsOf: saved)
 
-        for damaged in [Data(), original.dropLast(), Data("<html>".utf8)] {
+        // The version comes after the number of values, on 8 bytes.
+        var older = original
+        #expect(older[8] == UInt8(Schedule.version))
+        older[8] -= 1
+
+        for damaged in [Data(), original.dropLast(), Data("<html>".utf8), older] {
             try Data(damaged).write(to: saved)
             let store = TimetableStore(folder: folder, download: server.download)
             #expect(try await !store.timetable(for: .sample).trips(number: "6123", today: .day("2026-12-28")).isEmpty)

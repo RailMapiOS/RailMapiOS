@@ -10,7 +10,7 @@ let package = Package(
         .library(name: "OnDeviceTransit", targets: ["OnDeviceTransit"])
     ],
     dependencies: [
-        .package(url: "https://github.com/RailMapiOS/LocomoSwift", from: "2.0.0")
+        .package(url: "https://github.com/RailMapiOS/LocomoSwift", from: "2.1.0")
     ],
     targets: [
         .target(
