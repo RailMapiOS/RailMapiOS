@@ -71,7 +71,8 @@ struct DatePickerView: View {
 
             // Weekday headers
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 8) {
-                ForEach(weekdaySymbols, id: \.self) { symbol in
+                // By position: several days share a letter, as Tuesday and Thursday.
+                ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
                     Text(symbol)
                         .font(.caption2).fontWeight(.medium).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
