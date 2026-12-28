@@ -34,6 +34,15 @@ struct TransitBackendTests {
         #expect(belgian.map(\.id) == ["server"])
     }
 
+    @Test("A train of an unknown network is searched by the standard backend")
+    func unknownNetwork() async throws {
+        let router = TransitRouter(
+            policy: { BackendPolicy(standard: .onDevice, bySource: ["sncf-ter": .api]) },
+            backends: [.onDevice: StubBackend(name: "device"), .api: StubBackend(name: "server")]
+        )
+        #expect(try await router.standardBackend().vehicleJourneys(trainNumber: "9471").map(\.id) == ["device"])
+    }
+
     @Test("A backend the app does not have is an error, not an empty answer")
     func missingBackend() {
         let router = TransitRouter(policy: { BackendPolicy(standard: .onDevice) }, backends: [.api: StubBackend(name: "server")])
@@ -102,6 +111,7 @@ private struct StubBackend: TransitBackend {
     func vehicleJourneys(trainNumber: String, source: String) async throws -> [VehicleJourney] {
         [.sample(id: name, headsign: trainNumber, source: source)]
     }
+    func vehicleJourneys(trainNumber: String) async throws -> [VehicleJourney] { [.sample(id: name, headsign: trainNumber)] }
     func stations(matching text: String) async throws -> [TransitStation] { [TransitStation(name: name, stops: [:])] }
     func departures(from station: TransitStation, on day: Date) async throws -> [StationDeparture] { [] }
     func vehicleJourney(of departure: StationDeparture) async throws -> VehicleJourney {
