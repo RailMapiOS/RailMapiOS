@@ -29,12 +29,13 @@ struct BackendPolicy: Equatable, Sendable {
     }
 
     static var current: BackendPolicy {
-        var policy = BackendPolicy(standard: .api, bySource: [
-            // RailMapAPI does not have Eurostar, and does not find Renfe trains
-            // by their number. Trenitalia trains have none.
-            TransitNetwork.eurostar.rawValue: .onDevice,
-            TransitNetwork.renfe.rawValue: .onDevice,
-            TransitNetwork.trenitaliaFrance.rawValue: .onDevice
+        var policy = BackendPolicy(standard: .onDevice, bySource: [
+            // Too large for a phone, or behind a key that must stay on a server.
+            // These networks have no trains while RailMapAPI is off.
+            TransitNetwork.db.rawValue: .api,
+            TransitNetwork.sbb.rawValue: .api,
+            TransitNetwork.sncb.rawValue: .api,
+            TransitNetwork.renfeCercanias.rawValue: .api
         ])
         #if DEBUG
         if let choice = debugChoice {

@@ -17,7 +17,7 @@ final class DataService {
     let modelContainer: ModelContainer
     private let modelContext: ModelContext
 
-    init() throws {
+    convenience init() throws {
         // CloudKit sync is only enabled once the user has signed in through the
         // iCloud / Apple SSO flow (see `SignInFeature`). Until then — and on
         // simulators or devices with no iCloud account — the store stays
@@ -26,11 +26,17 @@ final class DataService {
         let configuration = ModelConfiguration(
             cloudKitDatabase: UserStorage.shared.isLoggedIn() ? .automatic : .none
         )
+        try self.init(configuration: configuration)
+    }
+
+    init(configuration: ModelConfiguration) throws {
         modelContainer = try ModelContainer(
             for: Journey.self, Stop.self, StopInfos.self,
             configurations: configuration
         )
-        modelContext = ModelContext(modelContainer)
+        // The context of the screens. With another one, a delay recorded on a
+        // journey they show wiped out what was saved here at the same time.
+        modelContext = modelContainer.mainContext
     }
 
     // MARK: - Journeys
@@ -94,7 +100,9 @@ final class DataService {
     /// No-op (and no disk write) when the values are already stored.
     func saveRealtimeOutcome(journeyID: UUID, arrivalDelaySeconds: Int?, isCancelled: Bool) {
         guard let journey = loadJourneys().first(where: { $0.id == journeyID }) else { return }
-        guard journey.recordRealtimeOutcome(arrivalDelaySeconds: arrivalDelaySeconds, isCancelled: isCancelled) else { return }
+        journey.recordRealtimeOutcome(arrivalDelaySeconds: arrivalDelaySeconds, isCancelled: isCancelled)
+        // The app may already have recorded it on the journey, without saving.
+        guard modelContext.hasChanges else { return }
         save()
     }
 

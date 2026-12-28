@@ -166,6 +166,59 @@ import Testing
         #expect(try await !store.timetable(for: .sample).trips(number: "9999", today: .day("2026-12-28")).isEmpty)
     }
 
+    @Test("Checked over Wi-Fi only, until the timetable is a week old")
+    func mobileData() async throws {
+        let server = Server(try zip(number: "6123")), clock = Clock()
+        let store = TimetableStore(
+            folder: .temporaryDirectory.appending(path: UUID().uuidString), now: { clock.now }, download: server.download
+        )
+        func search() async throws -> Int {
+            _ = try await store.timetable(for: .sample)
+            await store.waitForRefreshes()
+            return await server.requests.count
+        }
+        // There is nothing without the first one.
+        await server.useMobileData(true)
+        #expect(try await search() == 1)
+
+        // Refused by the system: tried again soon, not at each search.
+        await server.publish(try zip(number: "9999"), version: "v2")
+        clock.advance(hours: 25)
+        #expect(try await search() == 2)
+        #expect(try await search() == 2)
+        clock.advance(hours: 0.1)
+        #expect(try await search() == 3)
+        #expect(await server.requests.allSatisfy {
+            $0.allowsExpensiveNetworkAccess == $0.allowsCellularAccess && $0.allowsConstrainedNetworkAccess == $0.allowsCellularAccess
+        })
+        #expect(try await !store.timetable(for: .sample).trips(number: "6123", today: .day("2026-12-28")).isEmpty)
+
+        // A week after the last check.
+        clock.advance(hours: 6 * 24)
+        #expect(try await search() == 4)
+        #expect(try await !store.timetable(for: .sample).trips(number: "9999", today: .day("2026-12-28")).isEmpty)
+    }
+
+    @Test("Back on Wi-Fi, a timetable of the day before is replaced")
+    func backOnWiFi() async throws {
+        let server = Server(try zip(number: "6123")), clock = Clock()
+        let store = TimetableStore(
+            folder: .temporaryDirectory.appending(path: UUID().uuidString), now: { clock.now }, download: server.download
+        )
+        _ = try await store.timetable(for: .sample)
+        await server.publish(try zip(number: "9999"), version: "v2")
+        await server.useMobileData(true)
+        clock.advance(hours: 25)
+        _ = try await store.timetable(for: .sample)
+        await store.waitForRefreshes()
+
+        await server.useMobileData(false)
+        clock.advance(hours: 0.1)
+        _ = try await store.timetable(for: .sample)
+        await store.waitForRefreshes()
+        #expect(try await !store.timetable(for: .sample).trips(number: "9999", today: .day("2026-12-28")).isEmpty)
+    }
+
     @Test("A failed or damaged download keeps the timetable there is", arguments: [Server.Failure.offline, .status(500), .damaged])
     func failure(_ failure: Server.Failure) async throws {
         let server = Server(try zip(number: "6123")), clock = Clock()
@@ -218,16 +271,23 @@ actor Server {
     private var file: Data
     private var version = "v1"
     private var failure: Failure?
+    private var isOnMobileData = false
     private(set) var requests: [URLRequest] = []
 
     init(_ file: Data) { self.file = file }
     func publish(_ file: Data, version: String) { (self.file, self.version) = (file, version) }
     func fail(_ failure: Failure) { self.failure = failure }
+    func useMobileData(_ isOnMobileData: Bool) { self.isOnMobileData = isOnMobileData }
 
     nonisolated var download: TimetableStore.Download { { try await self.answer($0) } }
 
     private func answer(_ request: URLRequest) throws -> (URL, URLResponse) {
         requests.append(request)
+        if isOnMobileData, !request.allowsCellularAccess {
+            // As the system does.
+            let reason = URLError.NetworkUnavailableReason.cellular.rawValue
+            throw URLError(.notConnectedToInternet, userInfo: [NSURLErrorNetworkUnavailableReasonKey: reason])
+        }
         var status = request.value(forHTTPHeaderField: "If-None-Match") == version ? 304 : 200
         var body = status == 200 ? file : Data()
         switch failure {

@@ -12,8 +12,9 @@ import LocomoSwiftGTFS
 /// The file of the operator is read once, and the timetable saved in a form
 /// that opens at once.
 ///
-/// A timetable is checked once a day. The one on disk answers meanwhile, and
-/// for as long as the new one cannot be downloaded or read.
+/// A timetable is checked once a day, over Wi-Fi. After a week without it, the
+/// timetable is outdated, and worth some mobile data. The one on disk answers
+/// meanwhile, and for as long as the new one cannot be downloaded or read.
 public actor TimetableStore {
     /// Downloads a file, and gives where it is.
     public typealias Download = @Sendable (URLRequest) async throws -> (URL, URLResponse)
@@ -28,13 +29,15 @@ public actor TimetableStore {
     private let download: Download
     private let now: @Sendable () -> Date
     private static let checkInterval: TimeInterval = 86_400
+    /// Operators change some trains every day, and publish them weeks ahead.
+    private static let outdatedInterval: TimeInterval = 7 * 86_400
 
     private var loaded: [URL: Timetable] = [:]
     /// The file being read. One at a time: each takes a lot of memory.
     private var reading: Task<Void, Never>?
     private var loading: [URL: Task<Timetable, any Error>] = [:]
     private var refreshing: [URL: Task<Void, Never>] = [:]
-    private var lastAttempt: [URL: Date] = [:]
+    private var nextAttempt: [URL: Date] = [:]
 
     public init(
         folder: URL = .cachesDirectory.appending(path: "Timetables", directoryHint: .isDirectory),
@@ -87,16 +90,20 @@ public actor TimetableStore {
 
     private func refreshIfNeeded(_ source: TimetableSource) {
         let version = version(of: source)
-        // After a failure, wait an hour rather than trying at each search.
-        let isDue = version.map { now().timeIntervalSince($0.checkedAt) >= Self.checkInterval } ?? true
-        let triedRecently = lastAttempt[source.url].map { now().timeIntervalSince($0) < 3600 } ?? false
-        guard isDue, !triedRecently, refreshing[source.url] == nil else { return }
+        let age = version.map { now().timeIntervalSince($0.checkedAt) } ?? .infinity
+        let mayTry = nextAttempt[source.url].map { now() >= $0 } ?? true
+        guard age >= Self.checkInterval, mayTry, refreshing[source.url] == nil else { return }
 
-        lastAttempt[source.url] = now()
+        // After a failure, wait an hour rather than trying at each search.
+        nextAttempt[source.url] = now().addingTimeInterval(3600)
         refreshing[source.url] = Task {
-            if let timetable = try? await self.fetch(source, knownVersion: version), self.loaded[source.url] != nil {
-                self.loaded[source.url] = timetable
-            }
+            do {
+                let timetable = try await self.fetch(source, knownVersion: version, onlyOverWiFi: age < Self.outdatedInterval)
+                if let timetable, self.loaded[source.url] != nil { self.loaded[source.url] = timetable }
+            } catch let error as URLError where error.networkUnavailableReason != nil {
+                // Nothing was sent. Wi-Fi may be back soon.
+                self.nextAttempt[source.url] = self.now().addingTimeInterval(300)
+            } catch {}
             self.refreshing[source.url] = nil
         }
     }
@@ -104,8 +111,13 @@ public actor TimetableStore {
     /// Downloads a timetable. Nil if the one on disk is still the latest.
     ///
     /// The file on disk is only replaced by one that could be read.
-    private func fetch(_ source: TimetableSource, knownVersion: Version?) async throws -> Timetable? {
+    private func fetch(_ source: TimetableSource, knownVersion: Version?, onlyOverWiFi: Bool = false) async throws -> Timetable? {
         var request = URLRequest(url: source.url, cachePolicy: .reloadIgnoringLocalCacheData)
+        // Neither mobile data, nor the hotspot of a phone, nor Low Data Mode.
+        // iOS does not call all mobile data expensive: it depends on the plan.
+        request.allowsCellularAccess = !onlyOverWiFi
+        request.allowsExpensiveNetworkAccess = !onlyOverWiFi
+        request.allowsConstrainedNetworkAccess = !onlyOverWiFi
         request.setValue(knownVersion?.etag, forHTTPHeaderField: "If-None-Match")
         request.setValue(knownVersion?.lastModified, forHTTPHeaderField: "If-Modified-Since")
 

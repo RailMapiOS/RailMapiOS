@@ -45,12 +45,11 @@ struct OnDeviceBackendTests {
         #expect(try await backend.alerts(source: "test", tripID: "T1").isEmpty)
     }
 
-    @Test("Eurostar and Renfe are read on the device, the others through RailMapAPI")
-    func policy() {
+    @Test("A network is read on the device if it can be, and through RailMapAPI otherwise", arguments: TransitNetwork.allCases)
+    func policy(network: TransitNetwork) {
         BackendPolicy.debugChoice = nil
-        #expect(BackendPolicy.current.choice(for: "eurostar") == .onDevice)
-        #expect(BackendPolicy.current.choice(for: "renfe") == .onDevice)
-        #expect(BackendPolicy.current.choice(for: "sncf-ter") == .api)
+        let canBeRead = TimetableSource.all[network.rawValue] != nil
+        #expect(BackendPolicy.current.choice(for: network.rawValue) == (canBeRead ? .onDevice : .api))
     }
 
     // MARK: - Times
