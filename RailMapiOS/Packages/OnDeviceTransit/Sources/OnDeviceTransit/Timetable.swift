@@ -106,6 +106,22 @@ public struct Timetable: Sendable {
         )
     }
 
+    /// Where a train goes.
+    public struct Path: Equatable, Sendable {
+        public let stops: [GeoPoint]
+        /// The tracks, as the network publishes them. Empty when it does not.
+        public let shape: [GeoPoint]
+    }
+
+    public func path(ofTrip id: String) -> Path? {
+        guard let trip = schedule.trip(id) else { return nil }
+        let stops = schedule.visits(ofTrip: trip).compactMap { visit -> GeoPoint? in
+            guard let latitude = schedule.latitude(ofStop: visit.stop), let longitude = schedule.longitude(ofStop: visit.stop) else { return nil }
+            return GeoPoint(latitude: latitude, longitude: longitude)
+        }
+        return Path(stops: stops, shape: schedule.shape(ofTrip: trip))
+    }
+
     func timeZone(ofStop stop: Int) -> TimeZone {
         stopTimeZones[stop] ?? stationTimeZone ?? feedTimeZone
     }

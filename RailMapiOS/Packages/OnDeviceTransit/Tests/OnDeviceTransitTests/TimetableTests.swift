@@ -135,6 +135,7 @@ import Testing
                 _ = timetable.stations(matching: "paris")
                 _ = timetable.departures(fromStops: ["A", "B"], on: "2026-12-28")
                 _ = timetable.trip(id: "T", on: "2026-12-28")
+                _ = timetable.path(ofTrip: "T")
             }
         }
     }

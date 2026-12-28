@@ -62,13 +62,10 @@ struct TransitRouter: Sendable {
     var policy: @Sendable () -> BackendPolicy
     var backends: [BackendChoice: any TransitBackend]
 
-    static let live: TransitRouter = {
-        let api = APIBackend()
-        return TransitRouter(
-            policy: { .current },
-            backends: [.api: api, .onDevice: OnDeviceBackend(shapes: api)]
-        )
-    }()
+    static let live = TransitRouter(
+        policy: { .current },
+        backends: [.api: APIBackend(), .onDevice: OnDeviceBackend()]
+    )
 
     func backend(for source: String) throws -> any TransitBackend {
         let choice = policy().choice(for: source)

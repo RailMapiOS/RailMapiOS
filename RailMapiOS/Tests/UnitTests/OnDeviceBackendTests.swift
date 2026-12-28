@@ -17,7 +17,7 @@ struct OnDeviceBackendTests {
 
     @Test("A network that is not read on the device is an error")
     func unknownNetwork() async {
-        let backend = OnDeviceBackend(sources: [:], shapes: APIBackend())
+        let backend = OnDeviceBackend(sources: [:])
         await #expect(throws: TransitError.unknownNetwork("sncb")) {
             _ = try await backend.vehicleJourneys(trainNumber: "512", source: "sncb")
         }
@@ -37,8 +37,7 @@ struct OnDeviceBackendTests {
             liveStore: LiveStore(download: { _ in
                 (file, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
             }),
-            sources: ["test": TimetableSource(url: url, live: LiveSource(tripUpdates: url))],
-            shapes: APIBackend()
+            sources: ["test": TimetableSource(url: url, live: LiveSource(tripUpdates: url))]
         )
         #expect(try await backend.tripUpdate(tripID: "T1", source: "test")?.isCancelled == true)
         #expect(try await backend.tripUpdate(tripID: "T2", source: "test") == nil)

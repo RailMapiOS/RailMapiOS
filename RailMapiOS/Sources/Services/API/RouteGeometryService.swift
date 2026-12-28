@@ -2,8 +2,8 @@
 //  RouteGeometryService.swift
 //  RailMapiOS
 //
-//  Pure business logic service for train route shape fetching.
-//  Cascades through GTFS shapes → signal.eu.org OSRM → Overpass → stop-to-stop.
+//  Asks RailMapAPI for the shape of a train.
+//  It cascades through GTFS shapes → signal.eu.org OSRM → Overpass → stop-to-stop.
 //
 
 import CoreLocation
@@ -55,24 +55,6 @@ struct RouteGeometryService: Sendable {
         }
         return TrainShapeResult(coordinates: coordinates, shapeSource: decoded.shapeSource)
     }
-
-    /// Fallback: fetches route geometry from signal.eu.org OSRM using stop coordinates as waypoints.
-    func fetchRouteGeometry(for stops: [CLLocationCoordinate2D]) async throws -> [CLLocationCoordinate2D] {
-        guard stops.count >= 2 else { return stops }
-        let waypoints = stops.map { "\($0.longitude),\($0.latitude)" }.joined(separator: ";")
-        let urlString = "https://signal.eu.org/osm/eu/route/v1/train/\(waypoints)?overview=full&geometries=geojson"
-        guard let url = URL(string: urlString) else { throw ServiceError.invalidURL }
-        let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url))
-        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-            throw ServiceError.serverError(response)
-        }
-        let decoded = try JSONDecoder().decode(OSRMDirectResponse.self, from: data)
-        guard decoded.code == "Ok", let route = decoded.routes.first else { return stops }
-        return route.geometry.coordinates.compactMap { pair -> CLLocationCoordinate2D? in
-            guard pair.count >= 2 else { return nil }
-            return CLLocationCoordinate2D(latitude: pair[1], longitude: pair[0])
-        }
-    }
 }
 
 // MARK: - DTOs (private to file)
@@ -92,20 +74,6 @@ private struct TrainShapeAPIResponse: Decodable {
 }
 
 private struct GeoJSONResponse: Decodable {
-    let type: String
-    let coordinates: [[Double]]
-}
-
-private struct OSRMDirectResponse: Decodable {
-    let code: String
-    let routes: [OSRMRouteResponse]
-}
-
-private struct OSRMRouteResponse: Decodable {
-    let geometry: OSRMGeometryResponse
-}
-
-private struct OSRMGeometryResponse: Decodable {
     let type: String
     let coordinates: [[Double]]
 }

@@ -5,6 +5,7 @@
 //  Answers from the open data of the operators, read by the app itself.
 //
 
+import CoreLocation
 import Foundation
 import OnDeviceTransit
 
@@ -16,19 +17,18 @@ struct OnDeviceBackend: TransitBackend {
     let store: TimetableStore
     let liveStore: LiveStore
     let sources: [String: TimetableSource]
-    /// Shapes are not read on the device yet.
-    let shapes: any TransitBackend
+    let router: RailRouter
 
     init(
         store: TimetableStore = Self.store,
         liveStore: LiveStore = Self.liveStore,
         sources: [String: TimetableSource] = TimetableSource.all,
-        shapes: any TransitBackend
+        router: RailRouter = RailRouter()
     ) {
         self.store = store
         self.liveStore = liveStore
         self.sources = sources
-        self.shapes = shapes
+        self.router = router
     }
 
     static func freeMemory() async {
@@ -153,6 +153,19 @@ struct OnDeviceBackend: TransitBackend {
     // MARK: - Shapes
 
     func routeShape(trainNumber: String, source: String, tripID: String?) async throws -> TrainShapeResult {
-        try await shapes.routeShape(trainNumber: trainNumber, source: source, tripID: tripID)
+        // Trains that share a number do not all stop at the same stations, or go as
+        // far. Without the exact trip, the map uses the stops of the saved journey.
+        guard let tripID, let path = try await timetable(source).path(ofTrip: tripID) else { throw TransitError.trainNotFound }
+        if path.shape.count >= 2 { return TrainShapeResult(path.shape, shapeSource: "gtfs") }
+        return TrainShapeResult(try await router.path(through: path.stops), shapeSource: "signal-osrm")
+    }
+}
+
+extension TrainShapeResult {
+    init(_ points: [GeoPoint], shapeSource: String) {
+        self.init(
+            coordinates: points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) },
+            shapeSource: shapeSource
+        )
     }
 }
