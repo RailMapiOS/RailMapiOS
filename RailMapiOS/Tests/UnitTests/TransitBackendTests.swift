@@ -101,6 +101,44 @@ struct TransitBackendTests {
         ])
         #expect(results.map(\.trips.count).sorted() == [1, 2])
     }
+
+    @Test("A number shared by two operators, or by two regions, is several trains")
+    func sharedNumber() {
+        let results = SearchResultsService().groupResults([
+            .sample(id: "a", headsign: "287", source: "db", operatorName: "DB", stations: ["München", "Kufstein"]),
+            .sample(id: "b", headsign: "287", source: "db", operatorName: "ÖBB", stations: ["Kufstein", "Innsbruck"]),
+            .sample(id: "c", headsign: "287", source: "db", operatorName: "DB", stations: ["Kiel", "Husum"])
+        ])
+        #expect(Set(results.map(\.originName)) == ["München", "Kufstein", "Kiel"])
+        #expect(Set(results.map(\.id)).count == 3)
+    }
+
+    @Test("A train that starts later on some days stays one result, with its longest route")
+    func shorterRoute() {
+        let results = SearchResultsService().groupResults([
+            .sample(id: "a", headsign: "763", source: "sbb", operatorName: "SBB", stations: ["Zürich", "Chur"]),
+            .sample(id: "b", headsign: "763", source: "sbb", operatorName: "SBB", stations: ["Basel", "Zürich", "Chur"])
+        ])
+        #expect(results.map(\.originName) == ["Basel"])
+        #expect(results.first?.trips.count == 2)
+    }
+
+    // MARK: - Answer of the server
+
+    @Test("The number comes from train_number, or from the headsign without it", arguments: [
+        (#""train_number": "287", "operator": "DB Fernverkehr AG","#, "287", "DB Fernverkehr AG"),
+        (#""train_number": "","#, "Kufstein", nil), ("", "Kufstein", nil)
+    ])
+    func serverNumber(fields: String, number: String, operatorName: String?) throws {
+        let json = """
+        {\(fields) "id": "1", "name": "Kufstein", "headsign": "Kufstein", "stop_times": [], "codes": [], "calendars": [],
+         "journey_pattern": {"id": "1", "name": "Kufstein"}, "trip": {"id": "1", "name": "Kufstein"}, "disruptions": [],
+         "validity_pattern": {"beginning_date": "", "days": ""}}
+        """
+        let journey = try JSONDecoder().decode(VehicleJourney.self, from: Data(json.utf8))
+        #expect(journey.headsign == number)
+        #expect(journey.operatorName == operatorName)
+    }
 }
 
 // MARK: - Helpers
@@ -126,10 +164,11 @@ private struct StubBackend: TransitBackend {
 }
 
 extension VehicleJourney {
-    /// Paris → Lyon.
+    /// Paris → Lyon, unless other stations are given.
     static func sample(
         id: String = "trip", headsign: String, source: String? = nil,
-        departure: String = "08:00:00", arrival: String = "10:00:00"
+        departure: String = "08:00:00", arrival: String = "10:00:00",
+        operatorName: String? = nil, stations: [String] = ["paris", "lyon"]
     ) -> VehicleJourney {
         func stop(_ id: String, _ time: String) -> StopTime {
             StopTime(
@@ -143,9 +182,10 @@ extension VehicleJourney {
         }
         return VehicleJourney(
             id: id, name: headsign, journeyPattern: JourneyPattern(id: id, name: headsign),
-            stopTimes: [stop("paris", departure), stop("lyon", arrival)], codes: [],
+            stopTimes: stations.map { stop($0, $0 == stations.last ? arrival : departure) }, codes: [],
             validityPattern: ValidityPattern(beginningDate: "", days: ""), calendars: [],
-            trip: JourneyPattern(id: id, name: headsign), disruptions: [], headsign: headsign, source: source
+            trip: JourneyPattern(id: id, name: headsign), disruptions: [], headsign: headsign, source: source,
+            operatorName: operatorName
         )
     }
 }

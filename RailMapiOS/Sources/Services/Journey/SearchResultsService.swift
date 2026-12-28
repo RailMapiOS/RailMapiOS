@@ -22,6 +22,9 @@ struct SearchResultsService: Sendable {
     /// The representative is the trip with the most stops (the most complete route).
     func groupResults(_ journeys: [VehicleJourney]) -> [SearchResult] {
         let grouped = Dictionary(grouping: journeys) { Self.groupKey(for: $0) }
+            .flatMap { key, trips in
+                Self.trains(in: trips).enumerated().map { ($0.offset == 0 ? key : "\(key)|\($0.offset)", $0.element) }
+            }
         let passageDays = vehicleJourneyService.passageDays(from: journeys)
         let today = Calendar.current.startOfDay(for: Date())
 
@@ -53,6 +56,24 @@ struct SearchResultsService: Sendable {
 
     // MARK: - Group key
 
+    /// Separates the trips that have no station in common: some operators give
+    /// the same number to trains of different regions.
+    private static func trains(in trips: [VehicleJourney]) -> [[VehicleJourney]] {
+        func stations(_ trip: VehicleJourney) -> Set<String> { Set(trip.stopTimes.map(\.stopPoint.name)) }
+        var trains: [(stations: Set<String>, trips: [VehicleJourney])] = []
+        // The most complete trips first: the shorter ones are parts of them.
+        for trip in trips.sorted(by: { ($1.stopTimes.count, $0.id) < ($0.stopTimes.count, $1.id) }) {
+            let names = stations(trip)
+            if let index = trains.firstIndex(where: { !$0.stations.isDisjoint(with: names) }) {
+                trains[index].stations.formUnion(names)
+                trains[index].trips.append(trip)
+            } else {
+                trains.append((names, [trip]))
+            }
+        }
+        return trains.map(\.trips)
+    }
+
     /// All trips with the same number and operator are the same train: different
     /// calendars and shorter sub-routes are variants of it.
     ///
@@ -61,7 +82,7 @@ struct SearchResultsService: Sendable {
     static func groupKey(for journey: VehicleJourney) -> String {
         let first = journey.stopTimes.first, last = journey.stopTimes.last
         guard journey.headsign.isEmpty else {
-            let operatorCode = journey.company ?? first?.stopPoint.id ?? "?"
+            let operatorCode = journey.company ?? journey.operatorName ?? first?.stopPoint.id ?? "?"
             return "\(operatorCode)|\(journey.headsign)"
         }
         return [
