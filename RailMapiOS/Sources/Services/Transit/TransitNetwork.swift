@@ -25,6 +25,10 @@ enum TransitNetwork: String, CaseIterable, Sendable {
     /// Used when nothing tells which network a train belongs to.
     static let fallback = TransitNetwork.sncfTER
 
+    /// Those to search when nothing tells the network. SNCF publishes its trains
+    /// three times: one is enough.
+    static let searched: [TransitNetwork] = [.sncfTER, .trenitaliaFrance, .eurostar, .renfe, .db, .sbb, .sncb, .renfeCercanias]
+
     /// Guesses the network from a company name.
     ///
     /// Only for journeys saved before `Journey.source` existed: the name comes

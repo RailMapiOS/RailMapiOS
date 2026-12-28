@@ -23,7 +23,7 @@ extension VehicleJourneyClient: DependencyKey {
         let service = VehicleJourneyService()
         return Self(
             fetchVehicleJourneys: { number, source in
-                guard let source else { return try await router.standardBackend().vehicleJourneys(trainNumber: number) }
+                guard let source else { return try await router.vehicleJourneys(trainNumber: number) }
                 return try await router.backend(for: source).vehicleJourneys(trainNumber: number, source: source)
             },
             fetchTrainInfo: { try await service.fetchTrainInfo(trainNumber: $0, source: $1) },

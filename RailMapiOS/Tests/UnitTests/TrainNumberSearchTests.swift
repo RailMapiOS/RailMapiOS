@@ -16,6 +16,8 @@ import Testing
 @Suite("Search by train number")
 struct TrainNumberSearchTests {
 
+    private let sources = BackendPolicy.current.sources(of: .onDevice)
+
     // MARK: - Networks
 
     @Test("A number is searched in all the networks", arguments: [
@@ -23,7 +25,7 @@ struct TrainNumberSearchTests {
     ])
     func allNetworks(number: String, networks: [String]) async throws {
         let backend = try backend(["sncf-ter": ["6123", "9002"], "eurostar": ["9471", "9002"]])
-        let journeys = try await backend.vehicleJourneys(trainNumber: number)
+        let journeys = try await backend.vehicleJourneys(trainNumber: number, sources: sources)
         #expect(journeys.map(\.source) == networks)
         #expect(SearchResultsService().groupResults(journeys).count == networks.count)
     }
@@ -31,13 +33,16 @@ struct TrainNumberSearchTests {
     @Test("A network that cannot be read hides neither the others, nor that the answer is incomplete")
     func failure() async throws {
         let backend = try backend(["sncf-ter": ["6123"], "eurostar": nil])
-        #expect(try await backend.vehicleJourneys(trainNumber: "6123").map(\.source) == ["sncf-ter"])
-        await #expect(throws: TransitError.incompleteSearch) { _ = try await backend.vehicleJourneys(trainNumber: "9471") }
+        #expect(try await backend.vehicleJourneys(trainNumber: "6123", sources: sources).map(\.source) == ["sncf-ter"])
+        await #expect(throws: TransitError.incompleteSearch) { _ = try await backend.vehicleJourneys(trainNumber: "9471", sources: sources) }
     }
 
     // MARK: - Screen
 
-    @Test("Only a prefix limits the search to a network", arguments: [("9471", nil), ("EUR9471", "eurostar"), ("TGV 6123", "sncf-tgv")])
+    @Test("Only a prefix limits the search to a network", arguments: [
+        ("9471", nil), ("EUR9471", "eurostar"), ("TGV 6123", "sncf-tgv"),
+        ("ICE 287", "db"), ("763", nil), ("IC 763", nil), ("IR 2123", nil)
+    ])
     func prefix(text: String, source: String?) async {
         let asked = LockIsolated<[String?]>([])
         var state = BottomSheetFeature.State()
@@ -57,6 +62,21 @@ struct TrainNumberSearchTests {
         await store.receive(\.searchResultsReceived, timeout: .seconds(5))
         #expect(asked.value == [source])
         #expect(store.state.searchResults.count == 1)
+    }
+
+    @Test("The days to choose from are those of the train, not of others with its number")
+    func daysOfTheTrain() async throws {
+        let store = TestStore(initialState: BottomSheetFeature.State()) { BottomSheetFeature() } withDependencies: {
+            $0.searchResultsClient = .liveValue
+        }
+        store.exhaustivity = .off
+        await store.send(.searchResultsReceived([
+            .sample(id: "a", headsign: "763", source: "sbb", operatorName: "SBB", stations: ["Basel", "Chur"]),
+            .sample(id: "b", headsign: "763", source: "sbb", operatorName: "BLM", stations: ["Grütschalp", "Mürren"])
+        ]))
+        let chur = try #require(store.state.searchResults.first { $0.destinationName == "Chur" })
+        await store.send(.searchResultTapped(chur))
+        #expect(store.state.rawSearchTrips.map(\.id) == ["a"])
     }
 
     // MARK: - Helpers

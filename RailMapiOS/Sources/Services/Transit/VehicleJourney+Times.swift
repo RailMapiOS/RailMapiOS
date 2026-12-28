@@ -6,6 +6,7 @@
 //  them into dates, for a given day.
 //
 
+import CoreLocation
 import Foundation
 
 extension VehicleJourney {
@@ -53,6 +54,28 @@ extension VehicleJourney {
               let departure = times[first].departure, let arrival = times[last].arrival
         else { return nil }
         return arrival.timeIntervalSince(departure)
+    }
+}
+
+extension VehicleJourney {
+    /// Whether two networks publish the same train: it leaves a place at the same
+    /// time, with the same number.
+    func isSameTrain(as other: VehicleJourney) -> Bool {
+        guard headsign == other.headsign, !headsign.isEmpty else { return false }
+        return stopTimes.contains { stop in
+            guard let place = stop.stopPoint.coord.location else { return false }
+            return other.stopTimes.contains {
+                $0.departureTime.prefix(5) == stop.departureTime.prefix(5)
+                    && ($0.stopPoint.coord.location?.distance(from: place) ?? .infinity) < 1000
+            }
+        }
+    }
+}
+
+private extension Coord {
+    var location: CLLocation? {
+        guard let latitude = Double(lat), let longitude = Double(lon) else { return nil }
+        return CLLocation(latitude: latitude, longitude: longitude)
     }
 }
 

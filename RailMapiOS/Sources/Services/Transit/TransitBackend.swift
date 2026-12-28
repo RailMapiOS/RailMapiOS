@@ -15,10 +15,10 @@ protocol TransitBackend: Sendable {
     // Find a train by its number
     func vehicleJourneys(trainNumber: String, source: String) async throws -> [VehicleJourney]
     /// When nothing tells the network: the same number can be a train in several.
-    func vehicleJourneys(trainNumber: String) async throws -> [VehicleJourney]
+    func vehicleJourneys(trainNumber: String, sources: [String]) async throws -> [VehicleJourney]
 
-    // Find a train by its station, in all the networks of the backend
-    func stations(matching text: String) async throws -> [TransitStation]
+    // Find a train by its station
+    func stations(matching text: String, sources: [String]) async throws -> [TransitStation]
     func departures(from station: TransitStation, on day: Date) async throws -> [StationDeparture]
     func vehicleJourney(of departure: StationDeparture) async throws -> VehicleJourney
 
@@ -40,4 +40,33 @@ enum TransitError: Error, Equatable {
     case incompleteSearch
     /// The train is no longer in the timetable.
     case trainNotFound
+}
+
+/// Asks the same question everywhere at once, and joins the answers in order.
+///
+/// What fails does not hide the rest, unless nothing was found: then the answer
+/// may be where the search failed.
+func searchAll<Place: Sendable, Answer: Sendable>(
+    _ places: [Place], _ search: @escaping @Sendable (Place) async throws -> [Answer]
+) async throws -> [Answer] {
+    let results = await withTaskGroup(of: (Int, Result<[Answer], any Error>).self) { group in
+        for (index, place) in places.enumerated() {
+            group.addTask {
+                do { return (index, .success(try await search(place))) } catch { return (index, .failure(error)) }
+            }
+        }
+        return await group.reduce(into: [:]) { $0[$1.0] = $1.1 }
+    }
+    var answers: [Answer] = [], errors: [any Error] = []
+    for index in places.indices {
+        switch results[index] {
+        case .success(let found)?: answers += found
+        case .failure(let error)?:
+            LogManager.error("Search failed in one place: \(error.localizedDescription)", category: "transit")
+            errors.append(error)
+        case nil: break
+        }
+    }
+    if answers.isEmpty, let error = errors.first { throw errors.count == places.count ? error : TransitError.incompleteSearch }
+    return answers
 }

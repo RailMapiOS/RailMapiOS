@@ -20,12 +20,14 @@ struct BackendPolicy: Equatable, Sendable {
     var standard: BackendChoice
     /// Networks that do not follow `standard`.
     var bySource: [String: BackendChoice] = [:]
-    /// Who searches by station. One backend for all networks: a station is
-    /// often served by several.
-    var stations = BackendChoice.onDevice
 
     func choice(for source: String) -> BackendChoice {
         bySource[source] ?? standard
+    }
+
+    /// The networks that a backend searches when nothing tells the network.
+    func sources(of choice: BackendChoice) -> [String] {
+        TransitNetwork.searched.map(\.rawValue).filter { self.choice(for: $0) == choice }
     }
 
     static var current: BackendPolicy {
@@ -76,20 +78,54 @@ struct TransitRouter: Sendable {
         return backend
     }
 
-    /// Who searches a train when nothing tells its network.
-    func standardBackend() throws -> any TransitBackend {
-        let choice = policy().standard
-        guard let backend = backends[choice] else {
-            throw TransitError.backendUnavailable(choice, source: "all")
+    // MARK: - All networks
+
+    /// Those of the device first: they answer without a server, and with the
+    /// names of the user.
+    private func askAll<Answer: Sendable>(
+        _ search: @escaping @Sendable (any TransitBackend, [String]) async throws -> [Answer]
+    ) async throws -> [(choice: BackendChoice, answer: Answer)] {
+        let policy = policy()
+        let asked = BackendChoice.allCases.compactMap { choice in backends[choice].map { (choice, $0, policy.sources(of: choice)) } }
+        return try await searchAll(asked.filter { !$0.2.isEmpty }) { choice, backend, sources in
+            try await search(backend, sources).map { (choice, $0) }
         }
-        return backend
     }
 
-    func stationBackend() throws -> any TransitBackend {
-        let choice = policy().stations
-        guard let backend = backends[choice] else {
-            throw TransitError.backendUnavailable(choice, source: "stations")
+    func vehicleJourneys(trainNumber: String) async throws -> [VehicleJourney] {
+        let found = try await askAll { try await $0.vehicleJourneys(trainNumber: trainNumber, sources: $1) }
+        // A TGV to Germany is in both timetables, and so is an ICE to Switzerland.
+        return found.reduce(into: []) { trains, new in
+            let isKnown = new.choice == .api && trains.contains { $0.source != new.answer.source && $0.isSameTrain(as: new.answer) }
+            if !isKnown { trains.append(new.answer) }
         }
-        return backend
+    }
+
+    func stations(matching text: String) async throws -> [TransitStation] {
+        TransitStation.merged(try await askAll { try await $0.stations(matching: text, sources: $1) }.map(\.answer), matching: text)
+    }
+
+    func departures(from station: TransitStation, on day: Date) async throws -> [StationDeparture] {
+        let policy = policy()
+        let asked = BackendChoice.allCases.compactMap { choice -> (BackendChoice, any TransitBackend, TransitStation)? in
+            var part = station
+            part.stops = station.stops.filter { policy.choice(for: $0.key) == choice }
+            guard !part.stops.isEmpty, let backend = backends[choice] else { return nil }
+            return (choice, backend, part)
+        }
+        let found = try await searchAll(asked) { choice, backend, station in
+            try await backend.departures(from: station, on: day).map { (choice: choice, departure: $0) }
+        }
+        // The first network to publish a train, by its number and time.
+        var sources: [String: String] = [:]
+        return found.filter { choice, departure in
+            guard let number = departure.number else { return true }
+            let train = "\(number)|\(departure.time.prefix(5))"
+            let source = sources[train] ?? departure.source
+            sources[train] = source
+            return choice == .onDevice || source == departure.source
+        }
+            .map(\.departure)
+            .sorted { ($0.date, $0.id) < ($1.date, $1.id) }
     }
 }

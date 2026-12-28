@@ -5,6 +5,7 @@
 //  A station and its departures, whichever networks serve it.
 //
 
+import CoreLocation
 import Foundation
 import OnDeviceTransit
 
@@ -12,10 +13,50 @@ import OnDeviceTransit
 struct TransitStation: Identifiable, Hashable, Sendable {
     let name: String
     /// Stop ids by network.
-    let stops: [String: [String]]
+    var stops: [String: [String]]
+    var latitude: Double?
+    var longitude: Double?
+    /// How many trains of the timetables stop there, to put large stations first.
+    var trainCount = 0
 
     var id: String {
         stops.keys.sorted().map { "\($0):\(stops[$0]?.first ?? "")" }.joined(separator: "|")
+    }
+}
+
+extension TransitStation {
+    /// Gathers what the networks say of each station, and puts first those that
+    /// are most likely looked for.
+    static func merged(_ stations: [TransitStation], matching text: String) -> [TransitStation] {
+        let start = text.searchWords.first ?? ""
+        // Berlin has an `S+U Berlin Hauptbahnhof`.
+        func starts(_ station: TransitStation) -> Bool {
+            station.name.searchWords.first { $0.count > 1 }?.hasPrefix(start) ?? false
+        }
+        var places: [(station: TransitStation, starts: Bool)] = []
+        for station in stations {
+            if let index = places.firstIndex(where: { $0.station.isSamePlace(as: station) }) {
+                places[index].station.stops.merge(station.stops) { $0 + $1 }
+                places[index].station.trainCount += station.trainCount
+                // One of its names is enough.
+                places[index].starts = places[index].starts || starts(station)
+            } else {
+                places.append((station, starts(station)))
+            }
+        }
+        return places.enumerated().map { (order: $0.offset, starts: $0.element.starts ? 1 : 0, station: $0.element.station) }
+            .sorted { ($0.starts, $0.station.trainCount, $1.order) > ($1.starts, $1.station.trainCount, $0.order) }
+            .prefix(20)
+            .map(\.station)
+    }
+
+    /// Operators agree neither on names nor on positions. 250 m is the same
+    /// station; a large one with the same name can be longer.
+    private func isSamePlace(as other: TransitStation) -> Bool {
+        guard let latitude, let longitude, let otherLatitude = other.latitude, let otherLongitude = other.longitude else { return false }
+        let distance = CLLocation(latitude: latitude, longitude: longitude)
+            .distance(from: CLLocation(latitude: otherLatitude, longitude: otherLongitude))
+        return distance < 250 || (distance < 1000 && name.searchWords == other.name.searchWords)
     }
 }
 

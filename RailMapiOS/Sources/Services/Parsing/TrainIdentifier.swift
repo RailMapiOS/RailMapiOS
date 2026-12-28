@@ -19,4 +19,10 @@ struct TrainIdentifier: Equatable, Hashable, Sendable {
     let prefix: String?
     /// Detected service. May be `.unknown` for generic numeric input.
     let service: TrainService
+
+    /// The network to search, or nil for all of them.
+    var network: TransitNetwork? {
+        // Printed on the trains of several countries.
+        ["IC", "EC", "RE"].contains(prefix) ? nil : service.network
+    }
 }

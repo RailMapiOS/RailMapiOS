@@ -275,7 +275,7 @@ struct BottomSheetFeature {
                 state.stations = []
 
                 // Most people type the number alone, whatever the network.
-                let source = identifier.service.network?.rawValue
+                let source = identifier.network?.rawValue
                 let trainNumber = identifier.number
 
                 state.isSearchingAPI = true
@@ -301,6 +301,9 @@ struct BottomSheetFeature {
                 return .none
 
             case .searchResultTapped(let result):
+                // The days to choose from are those of this train, not of the
+                // others that share its number.
+                state.rawSearchTrips = result.trips
                 state.sheetSize = .large
                 state.path.append(.stationPicker(StationPickerFeature.State(journey: result.representative)))
                 return .none

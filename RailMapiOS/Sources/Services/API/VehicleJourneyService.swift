@@ -74,18 +74,6 @@ struct VehicleJourneyService: Sendable {
 
     // MARK: - API
 
-    func fetchVehicleJourneys(headsign: String, source: String) async throws -> [VehicleJourney] {
-        let encodedHeadsign = headsign.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? headsign
-        guard let url = URL(string: "\(baseURL)/stop/\(encodedHeadsign)?source=\(source)") else {
-            throw ServiceError.invalidURL
-        }
-        let (data, response) = try await URLSession.shared.data(for: .authorized(url))
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            throw ServiceError.serverError(response)
-        }
-        return try JSONDecoder().decode(VehicleJourneys.self, from: data).vehicleJourneys
-    }
-
     func fetchTrainInfo(trainNumber: String, source: String?) async throws -> TrainInfoResult {
         let encodedTrain = trainNumber.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? trainNumber
         var urlString = "\(baseURL)/train/\(encodedTrain)"
