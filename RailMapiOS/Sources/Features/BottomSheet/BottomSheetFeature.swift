@@ -274,7 +274,8 @@ struct BottomSheetFeature {
                 }
                 state.stations = []
 
-                let source = (identifier.service.network ?? .fallback).rawValue
+                // Most people type the number alone, whatever the network.
+                let source = identifier.service.network?.rawValue
                 let trainNumber = identifier.number
 
                 state.isSearchingAPI = true

@@ -49,10 +49,23 @@ struct OnDeviceBackend: TransitBackend {
         try await timetable(source).trips(number: trainNumber).map { VehicleJourney($0, source: source) }
     }
 
-    // MARK: - Stations
+    func vehicleJourneys(trainNumber: String) async throws -> [VehicleJourney] {
+        let names = searchedSources, read = try await timetables(names)
+        let journeys = read.flatMap { source, timetable in
+            timetable.trips(number: trainNumber).map { VehicleJourney($0, source: source) }
+        }
+        // The train may be in a timetable that could not be read.
+        if journeys.isEmpty, read.count < names.count { throw TransitError.incompleteSearch }
+        return journeys
+    }
 
-    /// SNCF publishes its trains three times: one is enough.
-    private static let stationSources: [TransitNetwork] = [.sncfTER, .trenitaliaFrance, .eurostar, .renfe]
+    // MARK: - All networks
+
+    /// Those to search when nothing tells the network. SNCF publishes its trains
+    /// three times: one is enough.
+    private var searchedSources: [String] {
+        [TransitNetwork.sncfTER, .trenitaliaFrance, .eurostar, .renfe].map(\.rawValue).filter { sources[$0] != nil }
+    }
 
     /// Reads several timetables at once. One that cannot be downloaded does not
     /// hide the others, unless there is nothing else.
@@ -73,9 +86,10 @@ struct OnDeviceBackend: TransitBackend {
         return read
     }
 
+    // MARK: - Stations
+
     func stations(matching text: String) async throws -> [TransitStation] {
-        let names = Self.stationSources.map(\.rawValue).filter { sources[$0] != nil }
-        return Self.stations(matching: text, in: try await timetables(names))
+        Self.stations(matching: text, in: try await timetables(searchedSources))
     }
 
     static func stations(matching text: String, in timetables: [(source: String, timetable: Timetable)]) -> [TransitStation] {

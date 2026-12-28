@@ -11,7 +11,8 @@ import Foundation
 
 @DependencyClient
 struct VehicleJourneyClient {
-    var fetchVehicleJourneys: @Sendable (_ headsign: String, _ source: String) async throws -> [VehicleJourney] = { _, _ in [] }
+    /// Without a source, searches all the networks.
+    var fetchVehicleJourneys: @Sendable (_ headsign: String, _ source: String?) async throws -> [VehicleJourney] = { _, _ in [] }
     var fetchTrainInfo: @Sendable (_ trainNumber: String, _ source: String?) async throws -> TrainInfoResult
     var getPassageDays: @Sendable (_ journeys: [VehicleJourney]) -> [String: [Date]] = { _ in [:] }
 }
@@ -21,7 +22,10 @@ extension VehicleJourneyClient: DependencyKey {
         let router = TransitRouter.live
         let service = VehicleJourneyService()
         return Self(
-            fetchVehicleJourneys: { try await router.backend(for: $1).vehicleJourneys(trainNumber: $0, source: $1) },
+            fetchVehicleJourneys: { number, source in
+                guard let source else { return try await router.standardBackend().vehicleJourneys(trainNumber: number) }
+                return try await router.backend(for: source).vehicleJourneys(trainNumber: number, source: source)
+            },
             fetchTrainInfo: { try await service.fetchTrainInfo(trainNumber: $0, source: $1) },
             getPassageDays: { service.passageDays(from: $0) }
         )

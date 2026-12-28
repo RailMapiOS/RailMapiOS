@@ -76,6 +76,15 @@ struct TransitRouter: Sendable {
         return backend
     }
 
+    /// Who searches a train when nothing tells its network.
+    func standardBackend() throws -> any TransitBackend {
+        let choice = policy().standard
+        guard let backend = backends[choice] else {
+            throw TransitError.backendUnavailable(choice, source: "all")
+        }
+        return backend
+    }
+
     func stationBackend() throws -> any TransitBackend {
         let choice = policy().stations
         guard let backend = backends[choice] else {

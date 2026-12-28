@@ -14,6 +14,8 @@ import Foundation
 protocol TransitBackend: Sendable {
     // Find a train by its number
     func vehicleJourneys(trainNumber: String, source: String) async throws -> [VehicleJourney]
+    /// When nothing tells the network: the same number can be a train in several.
+    func vehicleJourneys(trainNumber: String) async throws -> [VehicleJourney]
 
     // Find a train by its station, in all the networks of the backend
     func stations(matching text: String) async throws -> [TransitStation]
@@ -34,6 +36,8 @@ enum TransitError: Error, Equatable {
     case unknownNetwork(String)
     /// The backend cannot do this yet.
     case notSupported
+    /// Nothing was found, but a network could not be searched.
+    case incompleteSearch
     /// The train is no longer in the timetable.
     case trainNotFound
 }

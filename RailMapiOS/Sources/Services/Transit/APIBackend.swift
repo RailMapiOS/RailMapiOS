@@ -26,6 +26,11 @@ struct APIBackend: TransitBackend {
         }
     }
 
+    // RailMapAPI searches one network at a time.
+    func vehicleJourneys(trainNumber: String) async throws -> [VehicleJourney] {
+        try await vehicleJourneys(trainNumber: trainNumber, source: TransitNetwork.fallback.rawValue)
+    }
+
     // RailMapAPI has no public route for stations yet.
     func stations(matching text: String) async throws -> [TransitStation] { throw TransitError.notSupported }
     func departures(from station: TransitStation, on day: Date) async throws -> [StationDeparture] { throw TransitError.notSupported }

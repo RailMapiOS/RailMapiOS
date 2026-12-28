@@ -124,7 +124,8 @@ final class SearchJourneyDataSource: JourneyRowDataSource {
 
         self.headsign = journey.headsign
         self.company = journey.company ?? "N/A"
-        self.duration = journey.duration().map(dateFormatterService.format(duration:)) ?? "N/A"
+        self.duration = journey.duration(from: departureStationID, to: arrivalStationID)
+            .map(dateFormatterService.format(duration:)) ?? "N/A"
 
         if showOperatingDays {
             self.footer = .search(
