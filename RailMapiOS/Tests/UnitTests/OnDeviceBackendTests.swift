@@ -84,6 +84,17 @@ struct OnDeviceBackendTests {
         #expect(saved.endDate == (try Date("2026-12-29T06:10:00Z", strategy: .iso8601)))
     }
 
+    @MainActor
+    @Test("The duration is that of the passenger, who may leave before the last station", arguments: [
+        ("paris", "lyon", "03h20"), ("lyon", "dortmund", "01h28"), (nil, nil, "04h48")
+    ])
+    func pickedStations(from departureID: String?, to arrivalID: String?, duration: String) {
+        let journey = VehicleJourney.sample(headsign: "9471", departure: "17:55:00", arrival: "21:15:00")
+            .extended(to: "dortmund", at: "22:43:00")
+        let row = SearchJourneyDataSource(journey: journey, departureStationID: departureID, arrivalStationID: arrivalID)
+        #expect(row.duration == duration)
+    }
+
     /// Midnight in the current time zone, as given by the date picker.
     private func day(_ year: Int, _ month: Int, _ day: Int) throws -> Date {
         try #require(Calendar.current.date(from: DateComponents(year: year, month: month, day: day)))
@@ -91,6 +102,22 @@ struct OnDeviceBackendTests {
 }
 
 private extension VehicleJourney {
+    func extended(to station: String, at time: String) -> VehicleJourney {
+        let stop = StopTime(
+            arrivalTime: time, utcArrivalTime: "", departureTime: time, utcDepartureTime: "", headsign: headsign,
+            stopPoint: StopPoint(
+                id: station, name: station, codes: [], label: station,
+                coord: Coord(lon: "7.46", lat: "51.52"), links: [], equipments: []
+            ),
+            pickupAllowed: true, dropOffAllowed: true, skippedStop: false
+        )
+        return VehicleJourney(
+            id: id, name: name, journeyPattern: journeyPattern, stopTimes: stopTimes + [stop],
+            codes: codes, validityPattern: validityPattern, calendars: calendars,
+            trip: trip, disruptions: disruptions, headsign: headsign, source: source
+        )
+    }
+
     func with(timeZones: [String]) -> VehicleJourney {
         VehicleJourney(
             id: id, name: name, journeyPattern: journeyPattern,
