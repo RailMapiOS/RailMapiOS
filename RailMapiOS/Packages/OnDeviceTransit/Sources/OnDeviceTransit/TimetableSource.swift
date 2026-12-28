@@ -6,15 +6,17 @@
 import Foundation
 import LocomoSwiftGTFS
 
-/// Where the timetable of a network comes from.
+/// Where the timetable and the live data of a network come from.
 public struct TimetableSource: Hashable, Sendable {
     public let url: URL
     /// The time zone of the stations, when the feed does not give it.
     let stationTimeZone: TimeZone?
+    public let live: LiveSource
 
-    public init(url: URL, stationTimeZone: TimeZone? = nil) {
+    public init(url: URL, stationTimeZone: TimeZone? = nil, live: LiveSource = LiveSource()) {
         self.url = url
         self.stationTimeZone = stationTimeZone
+        self.live = live
     }
 
     /// The networks whose timetable is small enough for a phone, by identifier.
@@ -35,7 +37,16 @@ public struct TimetableSource: Hashable, Sendable {
             (.trenitaliaFrance, TimeZone(identifier: "Europe/Paris"))
         ]
         return Dictionary(uniqueKeysWithValues: networks.compactMap { source, timeZone in
-            source.staticFeedURL.map { (source.identifier, TimetableSource(url: $0, stationTimeZone: timeZone)) }
+            var live = LiveSource(
+                tripUpdates: source.realtimeFeeds[.tripUpdates],
+                positions: source.realtimeFeeds[.vehiclePositions],
+                alerts: source.realtimeFeeds[.serviceAlerts]
+            )
+            // 520 KB that are not compressed, against 170 for all of SNCF.
+            if source.identifier == DataSource.eurostar.identifier { live.interval = 300 }
+            return source.staticFeedURL.map {
+                (source.identifier, TimetableSource(url: $0, stationTimeZone: timeZone, live: live))
+            }
         })
     }()
 }

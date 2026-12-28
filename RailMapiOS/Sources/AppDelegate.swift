@@ -24,11 +24,11 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     // there is no point in holding them for long.
 
     func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
-        Task { await OnDeviceBackend.store.freeMemory() }
+        Task { await OnDeviceBackend.freeMemory() }
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
-        Task { await OnDeviceBackend.store.freeMemory() }
+        Task { await OnDeviceBackend.freeMemory() }
     }
 
     private func stubneworkRequests() {

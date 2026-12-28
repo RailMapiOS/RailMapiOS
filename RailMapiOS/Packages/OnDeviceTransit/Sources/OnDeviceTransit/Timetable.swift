@@ -20,6 +20,9 @@ public struct Timetable: Sendable {
         self.init(Schedule(feed), stationTimeZone: stationTimeZone)
     }
 
+    /// Knows no train.
+    static let empty = Timetable(Schedule(), stationTimeZone: nil)
+
     init(_ schedule: Schedule, stationTimeZone: TimeZone?) {
         self.schedule = schedule
         self.stationTimeZone = stationTimeZone

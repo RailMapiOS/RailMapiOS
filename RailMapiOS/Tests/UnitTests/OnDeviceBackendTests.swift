@@ -17,10 +17,33 @@ struct OnDeviceBackendTests {
 
     @Test("A network that is not read on the device is an error")
     func unknownNetwork() async {
-        let backend = OnDeviceBackend(sources: [:], following: APIBackend())
+        let backend = OnDeviceBackend(sources: [:], shapes: APIBackend())
         await #expect(throws: TransitError.unknownNetwork("sncb")) {
             _ = try await backend.vehicleJourneys(trainNumber: "512", source: "sncb")
         }
+    }
+
+    @Test("A canceled train is known, even without a timetable")
+    func canceled() async throws {
+        // A file of GTFS Realtime: the trip T1, whose schedule relationship is 3.
+        let trip = Data([0x0A, 2]) + Data("T1".utf8) + Data([0x20, 3])
+        let update = Data([0x0A, UInt8(trip.count)]) + trip
+        let entity = Data([0x0A, 1]) + Data("1".utf8) + Data([0x1A, UInt8(update.count)]) + update
+        let file = Data([0x0A, 5, 0x0A, 3]) + Data("2.0".utf8) + Data([0x12, UInt8(entity.count)]) + entity
+
+        let url = URL(string: "https://example.com/feed")!
+        let backend = OnDeviceBackend(
+            store: TimetableStore(folder: .temporaryDirectory.appending(path: UUID().uuidString), download: { _ in throw URLError(.timedOut) }),
+            liveStore: LiveStore(download: { _ in
+                (file, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }),
+            sources: ["test": TimetableSource(url: url, live: LiveSource(tripUpdates: url))],
+            shapes: APIBackend()
+        )
+        #expect(try await backend.tripUpdate(tripID: "T1", source: "test")?.isCancelled == true)
+        #expect(try await backend.tripUpdate(tripID: "T2", source: "test") == nil)
+        #expect(try await backend.vehiclePosition(tripID: "T1", source: "test") == nil)
+        #expect(try await backend.alerts(source: "test", tripID: "T1").isEmpty)
     }
 
     @Test("Eurostar and Renfe are read on the device, the others through RailMapAPI")

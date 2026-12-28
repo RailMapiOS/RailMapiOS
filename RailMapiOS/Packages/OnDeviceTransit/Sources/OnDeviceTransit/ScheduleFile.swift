@@ -17,7 +17,7 @@ extension Schedule {
     }
 
     /// To change with the fields below, or what they mean.
-    private static let version: Int32 = 1
+    private static let version: Int32 = 2
 
     func write(to url: URL) throws {
         var data = Data()
@@ -31,7 +31,7 @@ extension Schedule {
         }
         add([Self.version])
         add(Array(timeZoneID.utf8))
-        add(stopIDs); add(stopNames); add(stopTimeZoneIDs)
+        add(stopIDs); add(stopNames); add(stopTimeZoneIDs); add(stopPlatforms)
         add(stopPositions); add(stopParents); add(stopsByID)
         add(tripIDs); add(tripNumbers)
         add(tripServices); add(tripsByID); add(tripsByNumber)
@@ -63,6 +63,7 @@ extension Schedule {
         guard try read() == [Self.version] else { throw FileError.unreadable }
         timeZoneID = String(decoding: try read() as [UInt8], as: UTF8.self)
         stopIDs = try readTexts(); stopNames = try readTexts(); stopTimeZoneIDs = try readTexts()
+        stopPlatforms = try readTexts()
         stopPositions = try read(); stopParents = try read(); stopsByID = try read()
         tripIDs = try readTexts(); tripNumbers = try readTexts()
         tripServices = try read(); tripsByID = try read(); tripsByNumber = try read()
@@ -82,7 +83,7 @@ extension Schedule {
             values.allSatisfy { $0 >= first && $0 < Int32(count) }
         }
         let services = firstDays.count - 1
-        return [stopIDs, stopNames, stopTimeZoneIDs].allSatisfy { areStarts($0.starts, of: $0.bytes.count, groups: stopCount) }
+        return [stopIDs, stopNames, stopTimeZoneIDs, stopPlatforms].allSatisfy { areStarts($0.starts, of: $0.bytes.count, groups: stopCount) }
             && [tripIDs, tripNumbers].allSatisfy { areStarts($0.starts, of: $0.bytes.count, groups: tripCount) }
             && stopPositions.count == 2 * stopCount
             && stopParents.count == stopCount && arePositions(stopParents, in: stopCount, from: -1)

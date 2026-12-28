@@ -18,8 +18,9 @@ struct Schedule: Sendable {
     // Stops
     var stopIDs = PackedStrings()
     var stopNames = PackedStrings()
-    /// Empty when the feed does not give it.
+    /// Empty when the feed does not give it, as the platform.
     var stopTimeZoneIDs = PackedStrings()
+    var stopPlatforms = PackedStrings()
     /// Two for each stop: latitude and longitude. NaN when unknown.
     var stopPositions: [Double] = []
     /// The station a platform belongs to, or -1.
@@ -54,8 +55,10 @@ struct Schedule: Sendable {
         /// Seconds since the start of the service day, or -1.
         var arrivalSeconds: Int32
         var departureSeconds: Int32
+        /// The number the feed gives to the stop in the trip.
+        var sequence: UInt16
         /// 1: nobody can board. 2: nobody can leave.
-        var restrictions: Int32
+        var restrictions: UInt16
 
         var stop: Int { Int(stopNumber) }
         // Stations without a time are passed between two others.
@@ -135,6 +138,7 @@ extension Schedule {
             stopIDs.append(stop.stopID)
             stopNames.append(stop.name ?? "")
             stopTimeZoneIDs.append(stop.timeZone?.identifier ?? "")
+            stopPlatforms.append(stop.platformCode ?? "")
             stopPositions += [stop.latitude ?? .nan, stop.longitude ?? .nan]
         }
         feed.stops.stops.forEach(addStop)
@@ -173,6 +177,7 @@ extension Schedule {
                 stopNumber: stops[row.stopID]!,
                 arrivalSeconds: row.arrival.map { Int32($0.seconds) } ?? -1,
                 departureSeconds: row.departure.map { Int32($0.seconds) } ?? -1,
+                sequence: UInt16(clamping: row.stopSequenceNumber),
                 // No column means that nothing is forbidden (Trenitalia).
                 restrictions: (row.pickupType == .notAvailable ? 1 : 0) + (row.dropOffType == .notAvailable ? 2 : 0)
             )

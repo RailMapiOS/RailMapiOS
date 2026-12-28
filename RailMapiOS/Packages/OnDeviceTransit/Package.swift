@@ -15,7 +15,10 @@ let package = Package(
     targets: [
         .target(
             name: "OnDeviceTransit",
-            dependencies: [.product(name: "LocomoSwiftGTFS", package: "LocomoSwift")]
+            dependencies: [
+                .product(name: "LocomoSwiftGTFS", package: "LocomoSwift"),
+                .product(name: "LocomoSwiftRT", package: "LocomoSwift")
+            ]
         ),
         .testTarget(name: "OnDeviceTransitTests", dependencies: ["OnDeviceTransit"])
     ]

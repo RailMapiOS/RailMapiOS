@@ -66,7 +66,7 @@ struct TransitRouter: Sendable {
         let api = APIBackend()
         return TransitRouter(
             policy: { .current },
-            backends: [.api: api, .onDevice: OnDeviceBackend(following: api)]
+            backends: [.api: api, .onDevice: OnDeviceBackend(shapes: api)]
         )
     }()
 
