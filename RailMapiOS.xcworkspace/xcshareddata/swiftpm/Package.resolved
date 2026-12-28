@@ -1,5 +1,5 @@
 {
-  "originHash" : "00a6f4b3425e42bbed5115c03cfc56f24287d6fc8e21b4d345777dd3e2e93f71",
+  "originHash" : "d0acde02727becf3daae04e83f51c4c6e99cc8179ae9976c0d0a03e13048c0dd",
   "pins" : [
     {
       "identity" : "combine-schedulers",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/RailMapiOS/LocomoSwift",
       "state" : {
-        "revision" : "ec09ad6df559d02371bb4d238f5c2ab27403e034",
-        "version" : "2.0.0"
+        "revision" : "7f66f5551f06b91a142bb122da499d91c6c893fa",
+        "version" : "2.1.0"
       }
     },
     {

@@ -43,6 +43,21 @@ import Testing
             #expect(timetable.path(ofTrip: "X") == nil)
         }
     }
+
+    @Test("A point far away from the tracks is left out, as the one of Eurostar near Brussels")
+    func strayPoint() async throws {
+        var files = files(trips: "trip_id,route_id,service_id,trip_headsign,shape_id\nT,R,S,6123,1")
+        files["shapes.txt"] = """
+        shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence
+        1,50.830,4.330,1
+        1,50.832,4.332,2
+        1,51.0,4.0,3
+        1,50.834,4.334,4
+        1,50.836,4.336,5
+        """
+        let timetable = Timetable(try await Feed(contentsOfURL: folder(files)), stationTimeZone: nil)
+        #expect(timetable.path(ofTrip: "T")?.shape.map(\.latitude) == [50.830, 50.832, 50.834, 50.836])
+    }
 }
 
 @Suite struct RailRouterTests {
