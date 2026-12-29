@@ -68,7 +68,7 @@ struct CompanyLogo: View {
     /// without capitals and accents.
     static let namesByImage: [String: [String]] = [
         "SNCF": ["sncf", "intercites"],
-        "TER": ["ter"],
+        "TER": ["ter", "tramtrain"],
         "ab": ["ab", "appenzeller bahnen"],
         "abellio": ["abellio"],
         "agilis": ["agilis"],
@@ -105,7 +105,7 @@ struct CompanyLogo: View {
         "fgc": ["fgc", "ferrocarrils de la generalitat de catalunya"],
         "flixtrain": ["flixtrain"],
         "flp": ["flp", "lugano-ponte tresa"],
-        "fluo": ["ter grand est"],
+        "fluo": ["ter grand est", "tramtrain grand est"],
         "forchbahn": ["forchbahn"],
         "ggb": ["ggb", "gornergratbahn"],
         "goahead": ["goahead", "go-ahead"],

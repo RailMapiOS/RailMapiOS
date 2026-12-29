@@ -161,6 +161,7 @@ struct TransitBackendTests {
         ("Regionalverkehr Bern-Solothurn", "rbs"), ("Rhätische Bahn", "rhb"), ("CFL1", "cfl"),
         ("Matterhorn Gotthard Bahn (fo)", "mgb"), ("ODEG Ostdeutsche Eisenbahn GmbH", "odeg"), ("agilis-Schnellzug", "agilis"),
         ("INTERCITES", "SNCF"), ("TER Grand Est", "fluo"),
+        ("TramTrain Grand Est", "fluo"), ("TramTrain Pays de la Loire", "TER"),
         ("TER Provence-Alpes-Côte d'Azur", "zou"), ("TER Occitanie", "TER"), ("Terminal", nil), ("Traditionsverein Kleinbahn", nil)
     ])
     func logos(name: String, image: String?) {

@@ -45,6 +45,19 @@ struct StationSearchTests {
         #expect(CompanyLogo.initials(of: found) != nil)
     }
 
+    // Mulhouse Gare Centrale, Porte Jeune, Lutterbach. Nantes. Sarrebruck, Sarreguemines.
+    @Test("A tram-train has the logo of its region", arguments: [
+        (["87533620", "87533653", "87534347"], "TramTrain Grand Est", "fluo"),
+        (["80253914", "87193003"], "TramTrain Grand Est", "fluo"),
+        (["87481002"], "TramTrain Pays de la Loire", "TER")
+    ])
+    func tramTrains(stops: [String], company: String, image: String) {
+        let ids = stops.map { "StopPoint:OCETramTrain-\($0)" }
+        #expect(TransitNetwork.company(source: "sncf-ter", tripStopIDs: ids) == company)
+        #expect(CompanyLogo.imageName(of: company) == image)
+        #expect(ClaimRegistry.rules(for: company)?.identifier == ClaimRegistry.rules(for: "TramTrain")?.identifier)
+    }
+
     @Test("The other networks have one company each", arguments: [
         ("trenitalia-fr", "10007", "Trenitalia"), ("eurostar", "paris_nord_3", "Eurostar"), ("renfe", "87303", "Renfe")
     ])
