@@ -45,8 +45,9 @@ struct CompanyLogo: View {
     }
 
     /// The names of images are case-sensitive: `icon_TER`, but `icon_eurostar`.
+    /// They have no accents: `icon_obb` is for `ÖBB`.
     private static func logo(of company: String) -> UIImage? {
-        let name = company.replacingOccurrences(of: " ", with: "")
+        let name = company.replacingOccurrences(of: " ", with: "").folding(options: .diacriticInsensitive, locale: nil)
         return UIImage(named: "icon_\(name.lowercased())") ?? UIImage(named: "icon_\(name)")
     }
 

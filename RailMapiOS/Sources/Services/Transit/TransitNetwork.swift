@@ -78,12 +78,17 @@ extension TransitNetwork {
     /// stay whole.
     private static func brand(operatorName name: String) -> String {
         if name.hasPrefix("DB ") { return "Deutsche Bahn" }
+        // Berlin and Hamburg have their own companies. The initials of the first
+        // one would be those of the Swiss railways.
+        if name.hasPrefix("S-Bahn ") { return "S-Bahn" }
         let words = name.split { !$0.isLetter }
         if words.contains("SBB") { return "SBB" }
         // Swiss names end with their short one: `Schweizerische Südostbahn (sob)`.
         if name.hasSuffix(")"), let short = words.last, (2...4).contains(short.count) { return short.uppercased() }
         switch name {
         case "Österreichische Bundesbahnen": return "ÖBB"
+        // The German timetable has both names.
+        case "CD", "Ceske Drahy": return "ČD"
         case "Société Nationale des Chemins de fer Français": return "SNCF"
         default: return name
         }

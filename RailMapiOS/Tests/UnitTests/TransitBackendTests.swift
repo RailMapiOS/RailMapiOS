@@ -144,7 +144,8 @@ struct TransitBackendTests {
     @Test("The server names the operator, which gives the logo or its initials", arguments: [
         ("DB Fernverkehr AG", "Deutsche Bahn", "DB"), ("DB Regio AG Bayern", "Deutsche Bahn", "DB"),
         ("Schweizerische Bundesbahnen SBB", "SBB", "SBB"), ("SBB GmbH (Grenzverkehr)", "SBB", "SBB"),
-        ("BLS AG (bls)", "BLS", "BLS"),
+        ("BLS AG (bls)", "BLS", "BLS"), ("CD", "ČD", "ČD"), ("Ceske Drahy", "ČD", "ČD"),
+        ("S-Bahn Berlin GmbH", "S-Bahn", "SB"), ("S-Bahn Hamburg", "S-Bahn", "SB"),
         ("Schweizerische Südostbahn (sob)", "SOB", "SOB"), ("Österreichische Bundesbahnen", "ÖBB", "ÖBB"),
         ("Regionalverkehr Bern-Solothurn", "Regionalverkehr Bern-Solothurn", "RBS"),
         ("Bayerische Regiobahn", "Bayerische Regiobahn", "BR"), ("WESTbahn", "WESTbahn", "WE")
