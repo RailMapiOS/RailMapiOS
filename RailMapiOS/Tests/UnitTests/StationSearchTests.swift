@@ -80,6 +80,55 @@ struct StationSearchTests {
         #expect(stations.first?.stops == ["sncf-ter": ["Bâle"], "sbb": ["Basel SBB"]])
     }
 
+    // MARK: - Doubles
+
+    /// What the server answered for 2026-12-29, and the trips to show.
+    private static let published: [(trains: [String], shown: [String])] = [
+        // ÖBB in Passau: the same in all, but the id.
+        (["3466820628|de:09262:156|Wien Hbf", "3532977738|de:09262:156|Wien Hbf"], ["3532977738"]),
+        // ODEG in Berlin, where the two trains are in two stations.
+        (["3519394375|de:11000:900003201:3:54|Potsdam,Brandenburg", "3532818683|de:11000:900003201_G|Potsdam,Brandenburg"], ["3519394375"]),
+        (["3532819303|de:11000:900003200|Zossen,Elsterwerda", "3519398071|de:11000:900003200:1:50|Zossen,Elsterwerda"], ["3519398071"]),
+        // Suppliers name the platforms, or stop at the border.
+        (["3519392663|de:14626:8885:2:Gl.8_G|Hagenwerder Gl. 2,Zittau Gl. 3a", "3532820587|de:14626:8885:2:Gl.8|Hagenwerder Bahnhof,Zittau Bahnhof"], ["3519392663"]),
+        (["3466820475|at:45:50002|Linz,Wien Hbf", "3532978553|at:45:50002|Linz,Wien Hbf,Hegyeshalom"], ["3532978553"]),
+        // Two real trains: the S-Bahn and the regional train 3165 of Berlin, then
+        // two portions that split.
+        (["1|a|S Ostkreuz Bhf (Berlin),S Erkner Bhf", "2|b|S+U Potsdamer Platz Bhf (Berlin),S Südkreuz Bhf (Berlin)"], ["1", "2"]),
+        (["1|a|Hamm,Köln Hbf", "2|a|Hamm,Düsseldorf Hbf"], ["1", "2"])
+    ]
+
+    @Test("A train that two suppliers publish is shown once, with the id that has live data", arguments: published)
+    func doubles(trains: [String], shown: [String]) async throws {
+        func answer(_ trains: some Sequence<String>) -> String {
+            let departures = trains.map { train in
+                let parts = train.split(separator: "|")
+                let next = parts[2].split(separator: ",").map { "\"\($0)\"" }.joined(separator: ",")
+                return #"{"trip_id": "\#(parts[0])", "stop_id": "\#(parts[1])", "service_date": "2026-12-29", "#
+                    + #""departure_time": "12:29:00", "train_number": "23", "operator": "\#(parts[0])", "next_stations": [\#(next)]}"#
+            }
+            return #"{"timezone": "Europe/Berlin", "departures": [\#(departures.joined(separator: ","))]}"#
+        }
+        // One place can have several stations in the timetable.
+        let server = server { (200, answer($0.path().contains("P1") ? trains.prefix(1) : trains.suffix(1))) }
+        for stations in [["P1", "P2"], ["P2", "P1"]] {
+            let station = TransitStation(name: "Station", stops: ["db": stations])
+            #expect(try await server.departures(from: station, on: Date()).map(\.tripID) == shown)
+        }
+    }
+
+    @Test("Trains without a number, or at another minute, are not doubles")
+    func notDoubles() {
+        func train(_ id: String, _ number: String?, _ time: String) -> StationDeparture {
+            StationDeparture(
+                tripID: id, source: "db", stopID: "a", number: number, company: nil, date: Date(), time: time, firstDay: Date(),
+                nextStations: ["Wien Hbf"]
+            )
+        }
+        let trains = [train("1", nil, "12:29:00"), train("2", nil, "12:29:00"), train("3", "23", "12:29:00"), train("4", "23", "12:30:00")]
+        #expect(StationDeparture.withoutDoubles(trains) == trains)
+    }
+
     // MARK: - Server
 
     @Test("The stations of the server, without the networks it does not have")

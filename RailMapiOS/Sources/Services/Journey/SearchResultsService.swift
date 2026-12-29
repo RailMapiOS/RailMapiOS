@@ -25,10 +25,11 @@ struct SearchResultsService: Sendable {
             .flatMap { key, trips in
                 Self.trains(in: trips).enumerated().map { ($0.offset == 0 ? key : "\(key)|\($0.offset)", $0.element) }
             }
+        let results = Self.withoutDoubles(grouped)
         let passageDays = vehicleJourneyService.passageDays(from: journeys)
         let today = Calendar.current.startOfDay(for: Date())
 
-        return grouped.compactMap { key, trips -> SearchResult? in
+        return results.compactMap { key, trips -> SearchResult? in
             // Pick the trip with the most stops as the canonical "full route" representation
             let representative = trips.max(by: { $0.stopTimes.count < $1.stopTimes.count }) ?? trips.first
             guard let representative else { return nil }
@@ -50,6 +51,28 @@ struct SearchResultsService: Sendable {
             case (nil, _): return false
             case (_, nil): return true
             case (let a?, let b?): return a < b
+            }
+        }
+    }
+
+    // MARK: - Doubles
+
+    /// Joins the results that are one train under two operators: the German
+    /// timetable has `ODEG Ostdeutsche Eisenbahn GmbH` and `Ostdeutsche Eisenbahn
+    /// GmbH`, from two suppliers.
+    ///
+    /// The one with the most precise stop ids comes first and gives its name: it
+    /// is the one with live data, as in `StationDeparture.withoutDoubles`.
+    private static func withoutDoubles(_ results: [(String, [VehicleJourney])]) -> [(String, [VehicleJourney])] {
+        func precision(_ result: (String, [VehicleJourney])) -> Double {
+            let lengths = result.1.flatMap(\.stopTimes).map(\.stopPoint.id.count)
+            return Double(lengths.reduce(0, +)) / Double(max(lengths.count, 1))
+        }
+        return results.sorted { (precision($1), $0.0) < (precision($0), $1.0) }.reduce(into: []) { trains, new in
+            if let index = trains.firstIndex(where: { train in new.1.contains { trip in train.1.contains { trip.isDouble(of: $0) } } }) {
+                trains[index].1 += new.1
+            } else {
+                trains.append(new)
             }
         }
     }

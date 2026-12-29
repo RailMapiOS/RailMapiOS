@@ -37,6 +37,28 @@ struct TrainNumberSearchTests {
         await #expect(throws: TransitError.incompleteSearch) { _ = try await backend.vehicleJourneys(trainNumber: "9471", sources: sources) }
     }
 
+    // MARK: - Doubles
+
+    @Test("A train that two suppliers give to two operators is one result, with the most precise ids")
+    func double() {
+        let stations = ["Frankfurt", "Berlin", "Brandenburg"]
+        let results = SearchResultsService().groupResults([
+            .sample(id: "3532818683", headsign: "73768", source: "db", operatorName: "Ostdeutsche Eisenbahn GmbH", stations: stations),
+            .sample(id: "3519394375", headsign: "73768", source: "db", operatorName: "ODEG Ostdeutsche Eisenbahn GmbH", stations: stations, platform: ":3:54")
+        ])
+        #expect(results.map(\.representative.id) == ["3519394375"])
+        #expect(results.first?.trips.count == 2)
+    }
+
+    @Test("Two trains with one number that meet in one station stay apart")
+    func sameNumberSameStation() {
+        let results = SearchResultsService().groupResults([
+            .sample(id: "a", headsign: "3165", source: "db", operatorName: "S-Bahn Berlin GmbH", stations: ["Spandau", "Berlin", "Erkner"]),
+            .sample(id: "b", headsign: "3165", source: "db", operatorName: "DB Regio AG Nordost", stations: ["Wustermark", "Berlin", "Südkreuz"])
+        ])
+        #expect(Set(results.map(\.representative.id)) == ["a", "b"])
+    }
+
     // MARK: - Screen
 
     @Test("Only a prefix limits the search to a network", arguments: [

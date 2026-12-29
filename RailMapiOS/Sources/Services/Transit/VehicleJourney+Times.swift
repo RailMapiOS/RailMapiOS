@@ -61,13 +61,23 @@ extension VehicleJourney {
     /// Whether two networks publish the same train: it leaves a place at the same
     /// time, with the same number.
     func isSameTrain(as other: VehicleJourney) -> Bool {
-        guard headsign == other.headsign, !headsign.isEmpty else { return false }
-        return stopTimes.contains { stop in
-            guard let place = stop.stopPoint.coord.location else { return false }
-            return other.stopTimes.contains {
-                $0.departureTime.prefix(5) == stop.departureTime.prefix(5)
-                    && ($0.stopPoint.coord.location?.distance(from: place) ?? .infinity) < 1000
-            }
+        headsign == other.headsign && !headsign.isEmpty && stopTimes.contains { other.leaves($0) }
+    }
+
+    /// Whether a network publishes the same train twice, under two operators. One
+    /// stop is not enough here: two trains of Berlin with the same number leave
+    /// the main station at the same minute, for different places.
+    func isDouble(of other: VehicleJourney) -> Bool {
+        source == other.source && headsign == other.headsign && !headsign.isEmpty
+            && stopTimes.lazy.filter { other.leaves($0) }.prefix(2).count == 2
+    }
+
+    /// Whether the train leaves the place of a stop at the same time.
+    private func leaves(_ stop: StopTime) -> Bool {
+        guard let place = stop.stopPoint.coord.location else { return false }
+        return stopTimes.contains {
+            $0.departureTime.prefix(5) == stop.departureTime.prefix(5)
+                && ($0.stopPoint.coord.location?.distance(from: place) ?? .infinity) < 1000
         }
     }
 }

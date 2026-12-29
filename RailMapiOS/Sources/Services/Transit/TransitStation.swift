@@ -90,6 +90,63 @@ struct StationDeparture: Identifiable, Hashable, Sendable {
     }
 }
 
+// MARK: - Trains published twice
+
+extension StationDeparture {
+    /// Leaves out the trains that a network publishes twice. The German timetable
+    /// gathers several suppliers: those of ODEG and ÖBB are often there two times.
+    static func withoutDoubles(_ departures: [StationDeparture]) -> [StationDeparture] {
+        var trains: [StationDeparture] = []
+        // The trains already kept, by what two doubles always share.
+        var known: [String: [Int]] = [:]
+        for departure in departures {
+            guard let number = departure.number else {
+                trains.append(departure)
+                continue
+            }
+            let key = "\(departure.source)|\(number)|\(departure.time.prefix(5))"
+            if let index = known[key]?.first(where: { trains[$0].goesTheSameWay(as: departure) }) {
+                if departure.isMorePrecise(than: trains[index]) { trains[index] = departure }
+            } else {
+                known[key, default: []].append(trains.count)
+                trains.append(departure)
+            }
+        }
+        return trains
+    }
+
+    /// Whether one of the trains calls where the other ends. A supplier can stop
+    /// at the border, but two trains that split end at different places.
+    private func goesTheSameWay(as other: StationDeparture) -> Bool {
+        func calls(_ train: StationDeparture, at station: String) -> Bool {
+            let place = station.placeWords
+            guard !place.isEmpty else { return train.nextStations.contains(station) }
+            return train.nextStations.contains { name in
+                let words = name.placeWords
+                return !words.isEmpty && (words.isSubset(of: place) || place.isSubset(of: words))
+            }
+        }
+        return calls(self, at: other.destination) || calls(other, at: destination)
+    }
+
+    /// Which of two doubles to keep: the one with live data. Nothing in the
+    /// timetable tells it. When only one had some, on 2026-12-29, it was the one
+    /// with the longest stop id, which often names the platform, or the last trip
+    /// id when the stops were the same.
+    private func isMorePrecise(than other: StationDeparture) -> Bool {
+        (stopID.count, nextStations.count, tripID) > (other.stopID.count, other.nextStations.count, other.tripID)
+    }
+}
+
+private extension String {
+    /// The words that tell where a station is: `Zittau Gl. 3a` and
+    /// `Zittau Bahnhof` are the same place.
+    var placeWords: Set<String> {
+        let others: Set = ["gl", "bahnhof", "bhf", "bf", "hbf", "hauptbahnhof", "haltepunkt"]
+        return Set(searchWords.filter { !others.contains($0) && !$0.contains(where: \.isNumber) })
+    }
+}
+
 extension StationDeparture {
     init(_ departure: TimetableDeparture, source: String) {
         let company = TransitNetwork.company(source: source, stopID: departure.stopID)
