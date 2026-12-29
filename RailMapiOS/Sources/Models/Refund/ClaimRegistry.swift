@@ -21,6 +21,9 @@ enum ClaimRegistry {
     /// case-insensitively against known brand keywords.
     static func rules(for company: String?) -> (any ClaimRules)? {
         guard let raw = company?.uppercased() else { return nil }
+        // `Transports publics fribourgeois` is not Paris-Fribourg, and many German
+        // names have the letters of TER.
+        let words = raw.split { !$0.isLetter }
 
         switch raw {
 
@@ -46,7 +49,7 @@ enum ClaimRegistry {
         case let s where s.contains("FRANCE-LUXEMBOURG") || s.contains("FRANCE LUXEMBOURG"):
             return SNCFG30InternationalRules.franceLuxembourg
 
-        case let s where s.contains("FRIBOURG"):
+        case _ where words.contains("FRIBOURG"):
             return SNCFG30InternationalRules.parisFribourg
 
         case let s where s.contains("DB-SNCF") || s.contains("SNCF-DB"):
@@ -68,7 +71,7 @@ enum ClaimRegistry {
 
         // MARK: SNCF generic fallbacks (TER first — regional, no national grid)
 
-        case let s where s.contains("TER"):
+        case _ where words.contains("TER"):
             return TERRegionalRules.fallback
 
         case let s where s.contains("TGV") || s.contains("INOUI") || s.contains("SNCF"):

@@ -119,6 +119,12 @@ final class RefundEligibilityTests: XCTestCase {
         XCTAssertTrue(rules?.isAutomaticCompensation ?? false)
     }
 
+    func test_ClaimRegistry_doesNotTakeForeignOperatorsForFrenchTrains() {
+        for name in ["Transports publics fribourgeois", "Eisenbahn-Unternehmen Nord GmbH", "ÖBB", "BLS", "PKP Intercity"] {
+            XCTAssertNil(ClaimRegistry.rules(for: name), name)
+        }
+    }
+
     func test_ClaimRegistry_returnsNilForUnknownCompany() {
         XCTAssertNil(ClaimRegistry.rules(for: nil))
         XCTAssertNil(ClaimRegistry.rules(for: ""))

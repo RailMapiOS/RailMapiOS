@@ -82,7 +82,9 @@ struct SearchResultsService: Sendable {
     static func groupKey(for journey: VehicleJourney) -> String {
         let first = journey.stopTimes.first, last = journey.stopTimes.last
         guard journey.headsign.isEmpty else {
-            let operatorCode = journey.company ?? journey.operatorName ?? first?.stopPoint.id ?? "?"
+            // One brand can have several operators, as DB Fernverkehr and DB Regio.
+            let names = [journey.company, journey.operatorName].compactMap { $0 }
+            let operatorCode = names.isEmpty ? first?.stopPoint.id ?? "?" : names.joined(separator: "|")
             return "\(operatorCode)|\(journey.headsign)"
         }
         return [
