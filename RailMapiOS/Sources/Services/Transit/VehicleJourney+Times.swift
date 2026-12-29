@@ -82,9 +82,25 @@ extension VehicleJourney {
     }
 }
 
+extension VehicleJourney {
+    /// Where the train calls at a station, in its list of stops.
+    ///
+    /// Its id is not enough: two suppliers do not share theirs, and some name the
+    /// platform, which changes with the day.
+    func stopIndex(at station: StopPoint) -> Int? {
+        if let index = stopTimes.firstIndex(where: { $0.stopPoint.id == station.id }) { return index }
+        guard let place = station.coord.location else { return nil }
+        return stopTimes.enumerated()
+            .compactMap { index, stop in stop.stopPoint.coord.location.map { (index, $0.distance(from: place)) } }
+            .filter { $0.1 < 250 }
+            .min { $0.1 < $1.1 }?.0
+    }
+}
+
 private extension Coord {
+    /// Nil when it is not known: RailMapAPI writes 0 and 0 then.
     var location: CLLocation? {
-        guard let latitude = Double(lat), let longitude = Double(lon) else { return nil }
+        guard let latitude = Double(lat), let longitude = Double(lon), (latitude, longitude) != (0, 0) else { return nil }
         return CLLocation(latitude: latitude, longitude: longitude)
     }
 }

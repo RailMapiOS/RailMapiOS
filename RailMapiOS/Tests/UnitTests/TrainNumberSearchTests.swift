@@ -59,6 +59,61 @@ struct TrainNumberSearchTests {
         #expect(Set(results.map(\.representative.id)) == ["a", "b"])
     }
 
+    // MARK: - Trip of the day
+
+    @Test("Each day is saved with the trip that runs that day")
+    func tripOfTheDay() throws {
+        // The trips of ÖBB 23. The first runs every day, but is never in the realtime feed.
+        let trips = [
+            trip("3466820628", days: ["2099-12-28", "2099-12-31", "2100-01-11"]),
+            trip("3532977738", days: ["2099-12-28", "2099-12-31"]),
+            trip("3532977742", days: ["2100-01-11"])
+        ]
+        for trips in [trips, trips.reversed()] {
+            #expect(try savedTrips(trips, from: "passau", to: "wien") == [
+                "2099-12-28": "3532977738", "2099-12-31": "3532977738", "2100-01-11": "3532977742"
+            ])
+        }
+    }
+
+    @Test("The trip of a day is found when it names its stations otherwise, and the most precise ids win")
+    func otherStopIDs() throws {
+        let trips = [
+            trip("3532819303", days: ["2099-12-28", "2099-12-29"]),
+            trip("3519398071", platform: ":1:50", days: ["2099-12-29", "2099-12-30"])
+        ]
+        let days = ["2099-12-28": "3532819303", "2099-12-29": "3519398071", "2099-12-30": "3519398071"]
+        #expect(try savedTrips(trips, from: "passau", to: "wien") == days)
+        #expect(try savedTrips(trips, from: "passau:1:50", to: "wien:1:50") == days)
+    }
+
+    @Test("A trip that does not go from one station to the other is not taken, even for its own day")
+    func otherStations() throws {
+        let trips = [
+            trip("full", days: ["2099-12-28"]),
+            trip("short", stations: ["linz", "wien"], days: ["2099-12-29"]),
+            trip("back", stations: ["wien", "linz", "passau"], days: ["2099-12-30"])
+        ]
+        #expect(try savedTrips(trips, from: "passau", to: "wien") == [
+            "2099-12-28": "full", "2099-12-29": "full", "2099-12-30": "full"
+        ])
+        #expect(try savedTrips(trips, from: "linz", to: "wien") == [
+            "2099-12-28": "full", "2099-12-29": "short", "2099-12-30": "full"
+        ])
+    }
+
+    private func trip(
+        _ id: String, stations: [String] = ["passau", "linz", "wien"], platform: String = "", days: [String]
+    ) -> VehicleJourney {
+        .sample(id: id, headsign: "23", source: "db", stations: stations, platform: platform, days: days)
+    }
+
+    /// The trip id saved for each day, which is the one asked for live data.
+    private func savedTrips(_ trips: [VehicleJourney], from departure: String, to arrival: String) throws -> [String: String] {
+        let rows = JourneyFilterService().buildDateRows(from: trips, departureStationID: departure, arrivalStationID: arrival)
+        return try Dictionary(uniqueKeysWithValues: rows.map { ($0.date.isoDay, try #require($0.toNewJourneyModel()).idVehicleJourney) })
+    }
+
     // MARK: - Screen
 
     @Test("Only a prefix limits the search to a network", arguments: [
