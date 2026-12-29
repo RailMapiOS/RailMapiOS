@@ -24,54 +24,58 @@ struct JourneyFilterService: Sendable {
         }
     }
 
-    /// Builds DateRows from VehicleJourneys, merging passage days from all journeys
-    /// and filtering out past dates.
-    /// The reference journey carried in each row is the one that actually contains
-    /// the selected stations (otherwise downstream UI resolves them to nil).
+    /// Builds one DateRow for each coming day when the train goes from one station
+    /// to the other.
+    ///
+    /// Each row carries the trip that runs on its day: in Germany a train has a
+    /// new trip every few days, and only the one of the day has live data. The days
+    /// when the train does not call at both stations are left out.
     func buildDateRows(
         from vehicleJourneys: [VehicleJourney],
         departureStationID: String?,
         arrivalStationID: String?
     ) -> [DateRow] {
-        guard let referenceJourney = pickReferenceJourney(
-            from: vehicleJourneys,
-            departureStationID: departureStationID,
-            arrivalStationID: arrivalStationID
-        ) else { return [] }
+        let stops = vehicleJourneys.lazy.flatMap(\.stopTimes).map(\.stopPoint)
+        guard let departure = stops.first(where: { $0.id == departureStationID }),
+              let arrival = stops.first(where: { $0.id == arrivalStationID })
+        else { return [] }
 
         let passageDays = vehicleJourneyService.passageDays(from: vehicleJourneys)
         let today = Calendar.current.startOfDay(for: Date())
+        let trips = vehicleJourneys.compactMap { Trip($0, from: departure, to: arrival) }
+            .sorted { $0.isMorePrecise(than: $1) }
 
-        let allDates = passageDays.values.flatMap { $0 }
-        let uniqueDates = Array(Set(allDates)).filter { $0 >= today }.sorted()
-
-        return uniqueDates.map { date in
-            var row = DateRow(
-                journeyId: referenceJourney.id,
-                date: date,
-                journey: referenceJourney
-            )
-            row.departureStationID = departureStationID
-            row.arrivalStationID = arrivalStationID
-            return row
+        var rows: [Date: DateRow] = [:]
+        for trip in trips {
+            for date in passageDays[trip.journey.id] ?? [] where date >= today && rows[date] == nil {
+                var row = DateRow(journeyId: trip.journey.id, date: date, journey: trip.journey)
+                row.departureStationID = trip.departureID
+                row.arrivalStationID = trip.arrivalID
+                rows[date] = row
+            }
         }
+        return rows.values.sorted { $0.date < $1.date }
+    }
+}
+
+/// A trip, with the ids that it gives to the selected stations.
+private struct Trip {
+    let journey: VehicleJourney
+    let departureID: String
+    let arrivalID: String
+
+    /// - Returns: Nil when the journey does not go from one station to the other.
+    init?(_ journey: VehicleJourney, from departure: StopPoint, to arrival: StopPoint) {
+        guard let start = journey.stopIndex(at: departure), let end = journey.stopIndex(at: arrival), start < end else { return nil }
+        self.journey = journey
+        departureID = journey.stopTimes[start].stopPoint.id
+        arrivalID = journey.stopTimes[end].stopPoint.id
     }
 
-    /// Picks the journey that contains both station IDs, preferring the one with the
-    /// most stops (matches the `representative` used in StationPicker). Falls back to
-    /// the longest journey if no exact match (shouldn't happen if user picked from it).
-    private func pickReferenceJourney(
-        from journeys: [VehicleJourney],
-        departureStationID: String?,
-        arrivalStationID: String?
-    ) -> VehicleJourney? {
-        let containingBoth = journeys.filter { journey in
-            let ids = Set(journey.stopTimes.map(\.stopPoint.id))
-            let depOK = departureStationID.map(ids.contains) ?? true
-            let arrOK = arrivalStationID.map(ids.contains) ?? true
-            return depOK && arrOK
-        }
-        return containingBoth.max(by: { $0.stopTimes.count < $1.stopTimes.count })
-            ?? journeys.max(by: { $0.stopTimes.count < $1.stopTimes.count })
+    /// Which of two trips of one day to keep: the one with live data. Same rule as
+    /// in `StationDeparture.withoutDoubles`, which tells where it comes from.
+    func isMorePrecise(than other: Trip) -> Bool {
+        (departureID.count, journey.stopTimes.count, journey.id)
+            > (other.departureID.count, other.journey.stopTimes.count, other.journey.id)
     }
 }

@@ -242,7 +242,8 @@ extension VehicleJourney {
     static func sample(
         id: String = "trip", headsign: String, source: String? = nil,
         departure: String = "08:00:00", arrival: String = "10:00:00",
-        operatorName: String? = nil, stations: [String] = ["paris", "lyon"], platform: String = ""
+        operatorName: String? = nil, stations: [String] = ["paris", "lyon"], platform: String = "", days: [String] = [],
+        hasPositions: Bool = true
     ) -> VehicleJourney {
         func stop(_ id: String, _ time: String) -> StopTime {
             // Each name has its own place.
@@ -251,15 +252,21 @@ extension VehicleJourney {
                 arrivalTime: time, utcArrivalTime: "", departureTime: time, utcDepartureTime: "", headsign: headsign,
                 stopPoint: StopPoint(
                     id: id + platform, name: id.capitalized, codes: [], label: id.capitalized,
-                    coord: Coord(lon: "2.37", lat: "\(latitude)"), links: [], equipments: []
+                    coord: hasPositions ? Coord(lon: "2.37", lat: "\(latitude)") : Coord(lon: "0.0", lat: "0.0"), links: [], equipments: []
                 ),
                 pickupAllowed: true, dropOffAllowed: true, skippedStop: false
             )
         }
+        let calendar = VehicleCalendar(
+            weekPattern: WeekPattern(
+                monday: false, tuesday: false, wednesday: false, thursday: false, friday: false, saturday: false, sunday: false
+            ),
+            exceptions: days.map { Exception(datetime: $0, type: .add) }, activePeriods: []
+        )
         return VehicleJourney(
             id: id, name: headsign, journeyPattern: JourneyPattern(id: id, name: headsign),
             stopTimes: stations.map { stop($0, $0 == stations.last ? arrival : departure) }, codes: [],
-            validityPattern: ValidityPattern(beginningDate: "", days: ""), calendars: [],
+            validityPattern: ValidityPattern(beginningDate: "", days: ""), calendars: [calendar],
             trip: JourneyPattern(id: id, name: headsign), disruptions: [], headsign: headsign, source: source,
             operatorName: operatorName
         )
