@@ -62,14 +62,30 @@ enum TransitNetwork: String, CaseIterable, Sendable {
 extension TransitNetwork {
     /// The brand of a train, or its operator.
     ///
-    /// SNCF writes its brands in its stop ids. The other networks have one each.
-    static func company(source: String?, stopID: String?) -> String? {
+    /// SNCF writes its brands in its stop ids. Eurostar, Renfe and Trenitalia have
+    /// one each. Germany and Switzerland have many operators, named by the server.
+    static func company(source: String?, stopID: String?, operatorName: String? = nil) -> String? {
         if let brand = stopID.flatMap(sncfBrand) { return brand }
         switch source.flatMap(TransitNetwork.init(rawValue:)) {
         case .eurostar: return "Eurostar"
         case .renfe, .renfeCercanias: return "Renfe"
         case .trenitaliaFrance: return "Trenitalia"
-        default: return nil
+        default: return operatorName.map(brand)
+        }
+    }
+
+    /// `Schweizerische Bundesbahnen SBB` gives `SBB`. The names that are not here
+    /// stay whole.
+    private static func brand(operatorName name: String) -> String {
+        if name.hasPrefix("DB ") { return "Deutsche Bahn" }
+        let words = name.split { !$0.isLetter }
+        if words.contains("SBB") { return "SBB" }
+        // Swiss names end with their short one: `Schweizerische Südostbahn (sob)`.
+        if name.hasSuffix(")"), let short = words.last, (2...4).contains(short.count) { return short.uppercased() }
+        switch name {
+        case "Österreichische Bundesbahnen": return "ÖBB"
+        case "Société Nationale des Chemins de fer Français": return "SNCF"
+        default: return name
         }
     }
 

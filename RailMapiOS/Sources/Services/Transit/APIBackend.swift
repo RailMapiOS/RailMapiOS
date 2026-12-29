@@ -196,7 +196,7 @@ private extension StationDeparture {
             source: source,
             stopID: departure.stopID,
             number: departure.trainNumber,
-            company: TransitNetwork.company(source: source, stopID: departure.stopID) ?? departure.operatorName,
+            company: TransitNetwork.company(source: source, stopID: departure.stopID, operatorName: departure.operatorName),
             date: date,
             time: departure.departureTime,
             firstDay: firstDay,

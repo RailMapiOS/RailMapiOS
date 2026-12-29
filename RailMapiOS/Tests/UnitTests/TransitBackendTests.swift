@@ -141,6 +141,21 @@ struct TransitBackendTests {
         #expect(Set(results.map(\.id)).count == 3)
     }
 
+    @Test("The server names the operator, which gives the logo or its initials", arguments: [
+        ("DB Fernverkehr AG", "Deutsche Bahn", "DB"), ("DB Regio AG Bayern", "Deutsche Bahn", "DB"),
+        ("Schweizerische Bundesbahnen SBB", "SBB", "SBB"), ("SBB GmbH (Grenzverkehr)", "SBB", "SBB"),
+        ("BLS AG (bls)", "BLS", "BLS"),
+        ("Schweizerische Südostbahn (sob)", "SOB", "SOB"), ("Österreichische Bundesbahnen", "ÖBB", "ÖBB"),
+        ("Regionalverkehr Bern-Solothurn", "Regionalverkehr Bern-Solothurn", "RBS"),
+        ("Bayerische Regiobahn", "Bayerische Regiobahn", "BR"), ("WESTbahn", "WESTbahn", "WE")
+    ])
+    func operators(name: String, company: String, initials: String) {
+        let train = VehicleJourney.sample(headsign: "1", source: "db", operatorName: name)
+        #expect(train.company == company)
+        #expect(CompanyLogo.initials(of: company) == initials)
+        #expect(CompanyLogo.initials(of: "—") == nil)
+    }
+
     @Test("A train that starts later on some days stays one result, with its longest route")
     func shorterRoute() {
         let results = SearchResultsService().groupResults([

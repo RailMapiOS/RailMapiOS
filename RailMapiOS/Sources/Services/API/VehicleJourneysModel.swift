@@ -155,7 +155,7 @@ struct VehicleJourney: Codable, Identifiable, Hashable {
 extension VehicleJourney {
     /// The brand of the train, or its operator.
     var company: String? {
-        TransitNetwork.company(source: source, stopID: stopTimes.first?.stopPoint.id)
+        TransitNetwork.company(source: source, stopID: stopTimes.first?.stopPoint.id, operatorName: operatorName)
     }
 }
 
