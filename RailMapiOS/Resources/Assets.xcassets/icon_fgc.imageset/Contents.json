@@ -1,0 +1,12 @@
+{
+  "images": [
+    {
+      "filename": "icon_fgc.png",
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

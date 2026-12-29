@@ -1,0 +1,12 @@
+{
+  "images": [
+    {
+      "filename": "icon_szu.png",
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

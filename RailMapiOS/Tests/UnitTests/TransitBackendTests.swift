@@ -157,6 +157,16 @@ struct TransitBackendTests {
         #expect(CompanyLogo.initials(of: "—") == nil)
     }
 
+    @Test("The names of the timetables lead to a logo", arguments: [
+        ("Regionalverkehr Bern-Solothurn", "rbs"), ("Rhätische Bahn", "rhb"), ("CFL1", "cfl"),
+        ("Matterhorn Gotthard Bahn (fo)", "mgb"), ("ODEG Ostdeutsche Eisenbahn GmbH", "odeg"), ("agilis-Schnellzug", "agilis"),
+        ("INTERCITES", "SNCF"), ("TER Grand Est", "fluo"),
+        ("TER Provence-Alpes-Côte d'Azur", "zou"), ("TER Occitanie", "TER"), ("Terminal", nil), ("Traditionsverein Kleinbahn", nil)
+    ])
+    func logos(name: String, image: String?) {
+        #expect(CompanyLogo.imageName(of: name) == image)
+    }
+
     @Test("A train that starts later on some days stays one result, with its longest route")
     func shorterRoute() {
         let results = SearchResultsService().groupResults([
