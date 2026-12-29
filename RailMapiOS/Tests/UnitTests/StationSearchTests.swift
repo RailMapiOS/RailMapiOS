@@ -27,6 +27,37 @@ struct StationSearchTests {
         #expect(TransitNetwork.company(source: "sncf-ter", stopID: stopID) == company)
     }
 
+    // Occitanie: 87611004, 87611244. Agen 87586008. Mulhouse 87182063. Basel 85000109.
+    @Test("A TER has the region of 80% of its stops in France", arguments: [
+        (["TER-87611004", "TER-87611244"], "TER Occitanie"),
+        (["TER-87611004", "TER-87611244", "TER-87611004", "TER-87611244", "TER-87586008"], "TER Occitanie"),
+        (["TER-87611004", "TER-87611244", "TER-87611004", "TER-87586008"], "TER"),
+        (["TER-85000109", "TER-87182063"], "TER Grand Est"), (["TER-85000109"], "TER"),
+        (["TER-87611004", "TER-87999999"], "TER"), (["OUIGO-87611004", "OUIGO-87611244"], "OUIGO")
+    ])
+    func regions(stops: [String], company: String) throws {
+        let ids = stops.map { "StopPoint:OCE\($0.hasPrefix("TER") ? "Train " : "")\($0)" }
+        let found = try #require(TransitNetwork.company(source: "sncf-ter", tripStopIDs: ids))
+        #expect(found == company)
+        // The region changes neither the network nor the refund rules.
+        #expect(TransitNetwork(company: found) == TransitNetwork(company: company == "OUIGO" ? "OUIGO" : "TER"))
+        #expect(ClaimRegistry.rules(for: found)?.identifier == ClaimRegistry.rules(for: company == "OUIGO" ? "OUIGO" : "TER")?.identifier)
+        #expect(CompanyLogo.initials(of: found) != nil)
+    }
+
+    // Mulhouse Gare Centrale, Porte Jeune, Lutterbach. Nantes. Sarrebruck, Sarreguemines.
+    @Test("A tram-train has the logo of its region", arguments: [
+        (["87533620", "87533653", "87534347"], "TramTrain Grand Est", "fluo"),
+        (["80253914", "87193003"], "TramTrain Grand Est", "fluo"),
+        (["87481002"], "TramTrain Pays de la Loire", "TER")
+    ])
+    func tramTrains(stops: [String], company: String, image: String) {
+        let ids = stops.map { "StopPoint:OCETramTrain-\($0)" }
+        #expect(TransitNetwork.company(source: "sncf-ter", tripStopIDs: ids) == company)
+        #expect(CompanyLogo.imageName(of: company) == image)
+        #expect(ClaimRegistry.rules(for: company)?.identifier == ClaimRegistry.rules(for: "TramTrain")?.identifier)
+    }
+
     @Test("The other networks have one company each", arguments: [
         ("trenitalia-fr", "10007", "Trenitalia"), ("eurostar", "paris_nord_3", "Eurostar"), ("renfe", "87303", "Renfe")
     ])

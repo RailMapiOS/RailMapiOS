@@ -1,0 +1,12 @@
+{
+  "images": [
+    {
+      "filename": "icon_mgb.png",
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

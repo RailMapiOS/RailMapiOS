@@ -74,16 +74,29 @@ extension TransitNetwork {
         }
     }
 
+    /// The same with all the stops of the train, which tell the region of most
+    /// TER and tram-trains: `TER Occitanie`.
+    static func company(source: String?, tripStopIDs: [String], operatorName: String? = nil) -> String? {
+        let company = company(source: source, stopID: tripStopIDs.first, operatorName: operatorName)
+        guard let company, ["TER", "TramTrain"].contains(company), let region = TERRegion.name(ofStops: tripStopIDs) else { return company }
+        return "\(company) \(region)"
+    }
+
     /// `Schweizerische Bundesbahnen SBB` gives `SBB`. The names that are not here
     /// stay whole.
     private static func brand(operatorName name: String) -> String {
         if name.hasPrefix("DB ") { return "Deutsche Bahn" }
+        // Berlin and Hamburg have their own companies. The initials of the first
+        // one would be those of the Swiss railways.
+        if name.hasPrefix("S-Bahn ") { return "S-Bahn" }
         let words = name.split { !$0.isLetter }
         if words.contains("SBB") { return "SBB" }
         // Swiss names end with their short one: `Schweizerische Südostbahn (sob)`.
         if name.hasSuffix(")"), let short = words.last, (2...4).contains(short.count) { return short.uppercased() }
         switch name {
         case "Österreichische Bundesbahnen": return "ÖBB"
+        // The German timetable has both names.
+        case "CD", "Ceske Drahy": return "ČD"
         case "Société Nationale des Chemins de fer Français": return "SNCF"
         default: return name
         }

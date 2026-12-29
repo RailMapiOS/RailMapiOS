@@ -81,6 +81,7 @@ import Testing
         let departures = timetable.departures(fromStops: ["A"], on: "2026-12-28")
         #expect(departures.map(\.time) == ["08:00:00"])
         #expect(departures.first?.nextStations == ["Lyon"])
+        #expect((departures.first?.tripStopIDs.count ?? 0) >= 2)
         #expect(departures.first?.number == "6123")
         #expect(timetable.departures(fromStops: ["A"], on: "2026-12-29").isEmpty)
         #expect(timetable.departures(fromStops: ["B"], on: "2026-12-28").isEmpty, "Trains that end here are left out")

@@ -42,6 +42,8 @@ public struct TimetableDeparture: Sendable {
     public let firstDay: String
     /// The stations after this one, in order. The last one is the destination.
     public let nextStations: [String]
+    /// All the stops of the train, also those before this one.
+    public let tripStopIDs: [String]
 }
 
 extension Timetable {
@@ -138,7 +140,8 @@ extension Timetable {
                         date: date,
                         time: clockTime(time, from: start, in: timeZone),
                         firstDay: ServiceDate(firstDate, in: self.timeZone(ofStop: first.stop)).isoDate,
-                        nextStations: next.map { schedule.stopNames[$0.stop] }
+                        nextStations: next.map { schedule.stopNames[$0.stop] },
+                        tripStopIDs: visits.map { schedule.stopIDs[$0.stop] }
                     ))
                 }
             }
