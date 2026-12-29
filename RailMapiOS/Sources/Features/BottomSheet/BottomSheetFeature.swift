@@ -410,7 +410,7 @@ struct BottomSheetFeature {
                 state.sheetSize = .large
                 state.path.append(.datePicker(DatePickerFeature.State(
                     dateRows: dateRows,
-                    displayedMonth: Date()
+                    displayedMonth: dateRows.first?.date ?? Date()
                 )))
                 return .none
 

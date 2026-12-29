@@ -24,19 +24,12 @@ struct DatePickerView: View {
                 .padding(.bottom, 8)
             }
 
-            // Calendar
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Choose a date")
-                        .fontWeight(.bold)
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal)
-                        .padding(.top, 8)
-
-                    calendarGrid
-                        .padding(.horizontal, 8)
-                }
+            if store.dateRows.isEmpty {
+                ContentUnavailableView(
+                    "No dates", systemImage: "calendar", description: Text("This train has no coming day between these stations.")
+                )
+            } else {
+                calendar
             }
         }
         .navigationTitle("Journey date")
@@ -46,6 +39,22 @@ struct DatePickerView: View {
                     Button("Confirm") { store.send(.confirmTapped) }
                         .font(.headline)
                 }
+            }
+        }
+    }
+
+    private var calendar: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Choose a date")
+                    .fontWeight(.bold)
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+                    .padding(.top, 8)
+
+                calendarGrid
+                    .padding(.horizontal, 8)
             }
         }
     }

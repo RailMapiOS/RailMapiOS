@@ -86,13 +86,21 @@ extension VehicleJourney {
     /// Where the train calls at a station, in its list of stops.
     ///
     /// Its id is not enough: two suppliers do not share theirs, and some name the
-    /// platform, which changes with the day.
+    /// platform, which changes with the day. As in `TransitStation.merged`, 250 m
+    /// is the same station, and a large one with the same name can be longer.
     func stopIndex(at station: StopPoint) -> Int? {
         if let index = stopTimes.firstIndex(where: { $0.stopPoint.id == station.id }) { return index }
-        guard let place = station.coord.location else { return nil }
+        let place = station.coord.location, name = station.name.searchWords
+
+        func distance(to stop: StopPoint) -> Double? {
+            let hasSameName = !name.isEmpty && stop.name.searchWords == name
+            // Only the name is left when a position is not known.
+            guard let place, let other = stop.coord.location else { return hasSameName ? 0 : nil }
+            let distance = other.distance(from: place)
+            return distance < (hasSameName ? 1000 : 250) ? distance : nil
+        }
         return stopTimes.enumerated()
-            .compactMap { index, stop in stop.stopPoint.coord.location.map { (index, $0.distance(from: place)) } }
-            .filter { $0.1 < 250 }
+            .compactMap { index, stop in distance(to: stop.stopPoint).map { (index, $0) } }
             .min { $0.1 < $1.1 }?.0
     }
 }

@@ -87,25 +87,51 @@ struct TrainNumberSearchTests {
         #expect(try savedTrips(trips, from: "passau:1:50", to: "wien:1:50") == days)
     }
 
-    @Test("A trip that does not go from one station to the other is not taken, even for its own day")
+    @Test("A station whose position is not known is found by its name", arguments: [(true, false), (false, true), (false, false)])
+    func unknownPositions(first: Bool, second: Bool) throws {
+        let trips = [
+            trip("a", days: ["2099-12-28"], hasPositions: first),
+            trip("b", platform: ":1", days: ["2099-12-29"], hasPositions: second)
+        ]
+        #expect(try savedTrips(trips, from: "passau", to: "wien") == ["2099-12-28": "a", "2099-12-29": "b"])
+        // Two unknown positions are not one place.
+        #expect(try savedTrips(trips, from: "linz", to: "wien") == ["2099-12-28": "a", "2099-12-29": "b"])
+    }
+
+    @Test("The days when the train does not go from one station to the other are left out")
     func otherStations() throws {
         let trips = [
             trip("full", days: ["2099-12-28"]),
             trip("short", stations: ["linz", "wien"], days: ["2099-12-29"]),
             trip("back", stations: ["wien", "linz", "passau"], days: ["2099-12-30"])
         ]
-        #expect(try savedTrips(trips, from: "passau", to: "wien") == [
-            "2099-12-28": "full", "2099-12-29": "full", "2099-12-30": "full"
-        ])
-        #expect(try savedTrips(trips, from: "linz", to: "wien") == [
-            "2099-12-28": "full", "2099-12-29": "short", "2099-12-30": "full"
-        ])
+        #expect(try savedTrips(trips, from: "passau", to: "wien") == ["2099-12-28": "full"])
+        #expect(try savedTrips(trips, from: "linz", to: "wien") == ["2099-12-28": "full", "2099-12-29": "short"])
+        #expect(try savedTrips(trips, from: "wien", to: "passau") == ["2099-12-30": "back"])
+    }
+
+    @Test("The calendar opens on the first day of the train")
+    func firstMonth() async throws {
+        var state = BottomSheetFeature.State()
+        state.rawSearchTrips = [trip("a", days: ["2100-02-03"])]
+        state.path.append(.stationPicker(StationPickerFeature.State(journey: state.rawSearchTrips[0])))
+        let id = try #require(state.path.ids.first)
+        let store = TestStore(initialState: state) { BottomSheetFeature() } withDependencies: { $0.journeyFilterClient = .liveValue }
+        store.exhaustivity = .off
+        var row = DateRow(journeyId: "a", date: Date(), journey: state.rawSearchTrips[0])
+        (row.departureStationID, row.arrivalStationID) = ("passau", "wien")
+        await store.send(.path(.element(id: id, action: .stationPicker(.delegate(.stationsConfirmed(row))))))
+        guard case .datePicker(let picker)? = store.state.path.last else { return #expect(Bool(false), "No calendar") }
+        #expect(picker.displayedMonth.isoDay == "2100-02-03")
     }
 
     private func trip(
-        _ id: String, stations: [String] = ["passau", "linz", "wien"], platform: String = "", days: [String]
+        _ id: String, stations: [String] = ["passau", "linz", "wien"], platform: String = "", days: [String],
+        hasPositions: Bool = true
     ) -> VehicleJourney {
-        .sample(id: id, headsign: "23", source: "db", stations: stations, platform: platform, days: days)
+        .sample(
+            id: id, headsign: "23", source: "db", stations: stations, platform: platform, days: days, hasPositions: hasPositions
+        )
     }
 
     /// The trip id saved for each day, which is the one asked for live data.
