@@ -34,13 +34,41 @@ struct TransitBackendTests {
         #expect(belgian.map(\.id) == ["server"])
     }
 
-    @Test("A train of an unknown network is searched by the standard backend")
+    @Test("A train of an unknown network is searched by the device and the server")
     func unknownNetwork() async throws {
-        let router = TransitRouter(
-            policy: { BackendPolicy(standard: .onDevice, bySource: ["sncf-ter": .api]) },
-            backends: [.onDevice: StubBackend(name: "device"), .api: StubBackend(name: "server")]
+        let trains = try await router(StubBackend(name: "device"), StubBackend(name: "server", departure: "12:00:00"))
+            .vehicleJourneys(trainNumber: "9471")
+        #expect(trains.map(\.id) == ["device", "server"])
+    }
+
+    @Test("A train that both have is the one of the device")
+    func sameTrain() async throws {
+        let router = router(StubBackend(name: "device"), StubBackend(name: "server"))
+        #expect(try await router.vehicleJourneys(trainNumber: "9571").map(\.id) == ["device"])
+        let station = TransitStation(name: "Paris", stops: ["sncf-ter": ["a"], "db": ["b"]])
+        #expect(try await router.departures(from: station, on: Date()).map(\.tripID) == ["device"])
+    }
+
+    @Test("Without the server, the device still answers")
+    func serverIsOff() async throws {
+        let router = router(StubBackend(name: "device"), StubBackend(name: "server", isOff: true))
+        #expect(try await router.vehicleJourneys(trainNumber: "6123").map(\.id) == ["device"])
+        #expect(try await router.stations(matching: "paris").map(\.name) == ["device"])
+        let station = TransitStation(name: "Paris", stops: ["sncf-ter": ["a"], "db": ["b"]])
+        #expect(try await router.departures(from: station, on: Date()).map(\.tripID) == ["device"])
+    }
+
+    @Test("Nothing found while the server is off is a failure, not an empty answer")
+    func nothingFound() async {
+        let router = router(StubBackend(name: "device", isEmpty: true), StubBackend(name: "server", isOff: true))
+        await #expect(throws: TransitError.incompleteSearch) { _ = try await router.vehicleJourneys(trainNumber: "763") }
+        await #expect(throws: TransitError.incompleteSearch) { _ = try await router.stations(matching: "bern") }
+    }
+
+    private func router(_ device: StubBackend, _ server: StubBackend) -> TransitRouter {
+        TransitRouter(
+            policy: { BackendPolicy(standard: .onDevice, bySource: ["db": .api]) }, backends: [.onDevice: device, .api: server]
         )
-        #expect(try await router.standardBackend().vehicleJourneys(trainNumber: "9471").map(\.id) == ["device"])
     }
 
     @Test("A backend the app does not have is an error, not an empty answer")
@@ -145,13 +173,32 @@ struct TransitBackendTests {
 
 private struct StubBackend: TransitBackend {
     let name: String
+    var departure = "08:00:00"
+    var isOff = false
+    var isEmpty = false
+
+    private func answer<Answer>(_ answer: Answer) throws -> [Answer] {
+        if isOff { throw URLError(.cannotConnectToHost) }
+        return isEmpty ? [] : [answer]
+    }
 
     func vehicleJourneys(trainNumber: String, source: String) async throws -> [VehicleJourney] {
-        [.sample(id: name, headsign: trainNumber, source: source)]
+        try answer(.sample(id: name, headsign: trainNumber, source: source, departure: departure))
     }
-    func vehicleJourneys(trainNumber: String) async throws -> [VehicleJourney] { [.sample(id: name, headsign: trainNumber)] }
-    func stations(matching text: String) async throws -> [TransitStation] { [TransitStation(name: name, stops: [:])] }
-    func departures(from station: TransitStation, on day: Date) async throws -> [StationDeparture] { [] }
+    func vehicleJourneys(trainNumber: String, sources: [String]) async throws -> [VehicleJourney] {
+        try answer(.sample(
+            id: name, headsign: trainNumber, source: name, departure: departure, arrival: departure == "08:00:00" ? "10:00:00" : "14:00:00"
+        ))
+    }
+    func stations(matching text: String, sources: [String]) async throws -> [TransitStation] {
+        try answer(TransitStation(name: name, stops: [:]))
+    }
+    func departures(from station: TransitStation, on day: Date) async throws -> [StationDeparture] {
+        try answer(StationDeparture(
+            tripID: name, source: name, stopID: "", number: "9571", company: nil, date: day, time: departure, firstDay: day,
+            nextStations: []
+        ))
+    }
     func vehicleJourney(of departure: StationDeparture) async throws -> VehicleJourney {
         .sample(id: name, headsign: "", source: departure.source)
     }

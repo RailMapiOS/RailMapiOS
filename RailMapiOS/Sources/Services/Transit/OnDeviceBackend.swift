@@ -49,8 +49,8 @@ struct OnDeviceBackend: TransitBackend {
         try await timetable(source).trips(number: trainNumber).map { VehicleJourney($0, source: source) }
     }
 
-    func vehicleJourneys(trainNumber: String) async throws -> [VehicleJourney] {
-        let names = searchedSources, read = try await timetables(names)
+    func vehicleJourneys(trainNumber: String, sources names: [String]) async throws -> [VehicleJourney] {
+        let names = names.filter { sources[$0] != nil }, read = try await timetables(names)
         let journeys = read.flatMap { source, timetable in
             timetable.trips(number: trainNumber).map { VehicleJourney($0, source: source) }
         }
@@ -60,12 +60,6 @@ struct OnDeviceBackend: TransitBackend {
     }
 
     // MARK: - All networks
-
-    /// Those to search when nothing tells the network. SNCF publishes its trains
-    /// three times: one is enough.
-    private var searchedSources: [String] {
-        [TransitNetwork.sncfTER, .trenitaliaFrance, .eurostar, .renfe].map(\.rawValue).filter { sources[$0] != nil }
-    }
 
     /// Reads several timetables at once. One that cannot be downloaded does not
     /// hide the others, unless there is nothing else.
@@ -88,8 +82,8 @@ struct OnDeviceBackend: TransitBackend {
 
     // MARK: - Stations
 
-    func stations(matching text: String) async throws -> [TransitStation] {
-        Self.stations(matching: text, in: try await timetables(searchedSources))
+    func stations(matching text: String, sources names: [String]) async throws -> [TransitStation] {
+        Self.stations(matching: text, in: try await timetables(names.filter { sources[$0] != nil }))
     }
 
     static func stations(matching text: String, in timetables: [(source: String, timetable: Timetable)]) -> [TransitStation] {
@@ -105,8 +99,7 @@ struct OnDeviceBackend: TransitBackend {
             }
         }
 
-        let start = text.searchWords.first ?? ""
-        return places.map { place -> (station: TransitStation, startsWithText: Bool, trainCount: Int) in
+        return places.map { place in
             var stops: [String: [String]] = [:]
             var trainCount = 0
             for (source, timetable) in timetables {
@@ -116,16 +109,11 @@ struct OnDeviceBackend: TransitBackend {
                     trainCount += station.trainCount
                 }
             }
-            return (
-                TransitStation(name: place.name, stops: stops),
-                place.name.searchWords.first?.hasPrefix(start) ?? false,
-                trainCount
+            return TransitStation(
+                name: place.name, stops: stops, latitude: place.latitude, longitude: place.longitude, trainCount: trainCount
             )
         }
         .filter { $0.trainCount > 0 }
-        .sorted { ($0.startsWithText ? 1 : 0, $0.trainCount) > ($1.startsWithText ? 1 : 0, $1.trainCount) }
-        .prefix(20)
-        .map(\.station)
     }
 
     func departures(from station: TransitStation, on day: Date) async throws -> [StationDeparture] {

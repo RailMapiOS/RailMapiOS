@@ -20,9 +20,9 @@ extension StationClient: DependencyKey {
     static let liveValue: Self = {
         let router = TransitRouter.live
         return Self(
-            stations: { try await router.stationBackend().stations(matching: $0) },
-            departures: { try await router.stationBackend().departures(from: $0, on: $1) },
-            vehicleJourney: { try await router.stationBackend().vehicleJourney(of: $0) }
+            stations: { try await router.stations(matching: $0) },
+            departures: { try await router.departures(from: $0, on: $1) },
+            vehicleJourney: { try await router.backend(for: $0.source).vehicleJourney(of: $0) }
         )
     }()
 }
