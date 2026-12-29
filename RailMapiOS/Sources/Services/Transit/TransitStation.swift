@@ -149,7 +149,7 @@ private extension String {
 
 extension StationDeparture {
     init(_ departure: TimetableDeparture, source: String) {
-        let company = TransitNetwork.company(source: source, stopID: departure.stopID)
+        let company = TransitNetwork.company(source: source, tripStopIDs: departure.tripStopIDs)
         self.init(
             tripID: departure.tripID,
             // The three SNCF networks hold the same trains: name the right one.

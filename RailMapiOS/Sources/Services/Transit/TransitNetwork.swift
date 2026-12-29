@@ -74,6 +74,14 @@ extension TransitNetwork {
         }
     }
 
+    /// The same with all the stops of the train, which tell the region of most
+    /// TER: `TER Occitanie`.
+    static func company(source: String?, tripStopIDs: [String], operatorName: String? = nil) -> String? {
+        let company = company(source: source, stopID: tripStopIDs.first, operatorName: operatorName)
+        guard company == "TER", let region = TERRegion.name(ofStops: tripStopIDs) else { return company }
+        return "TER \(region)"
+    }
+
     /// `Schweizerische Bundesbahnen SBB` gives `SBB`. The names that are not here
     /// stay whole.
     private static func brand(operatorName name: String) -> String {
