@@ -231,14 +231,16 @@ extension VehicleJourney {
     static func sample(
         id: String = "trip", headsign: String, source: String? = nil,
         departure: String = "08:00:00", arrival: String = "10:00:00",
-        operatorName: String? = nil, stations: [String] = ["paris", "lyon"]
+        operatorName: String? = nil, stations: [String] = ["paris", "lyon"], platform: String = ""
     ) -> VehicleJourney {
         func stop(_ id: String, _ time: String) -> StopTime {
-            StopTime(
+            // Each name has its own place.
+            let latitude = 40 + Double(id.unicodeScalars.reduce(0) { ($0 * 31 + Int($1.value)) % 1000 }) / 50
+            return StopTime(
                 arrivalTime: time, utcArrivalTime: "", departureTime: time, utcDepartureTime: "", headsign: headsign,
                 stopPoint: StopPoint(
-                    id: id, name: id.capitalized, codes: [], label: id.capitalized,
-                    coord: Coord(lon: "2.37", lat: "48.84"), links: [], equipments: []
+                    id: id + platform, name: id.capitalized, codes: [], label: id.capitalized,
+                    coord: Coord(lon: "2.37", lat: "\(latitude)"), links: [], equipments: []
                 ),
                 pickupAllowed: true, dropOffAllowed: true, skippedStop: false
             )

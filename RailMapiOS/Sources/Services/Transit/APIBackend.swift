@@ -65,8 +65,9 @@ struct APIBackend: TransitBackend {
         // A station can have several ids in one network, with the same trains.
         let stations = station.stops.sorted { $0.key < $1.key }.flatMap { source, ids in ids.map { (source, $0) } }
         var known = Set<String>()
-        return try await searchAll(stations) { source, id in try await departures(from: id, source: source, on: day) }
+        let found = try await searchAll(stations) { source, id in try await departures(from: id, source: source, on: day) }
             .filter { known.insert($0.id).inserted }
+        return StationDeparture.withoutDoubles(found)
             .sorted { ($0.date, $0.id) < ($1.date, $1.id) }
     }
 
