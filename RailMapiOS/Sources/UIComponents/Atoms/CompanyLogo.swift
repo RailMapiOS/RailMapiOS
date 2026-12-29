@@ -26,7 +26,7 @@ struct CompanyLogo: View {
                         .aspectRatio(contentMode: .fit)
                 } else if let initials = Self.initials(of: company) {
                     Circle()
-                        .fill(company == "SBB" ? Color(red: 0.92, green: 0, blue: 0) : Color(.darkGray))
+                        .fill(Color(.darkGray))
                         .overlay {
                             Text(verbatim: initials)
                                 .font(.system(size: (size?.height ?? 40) * 0.36, weight: .bold))
