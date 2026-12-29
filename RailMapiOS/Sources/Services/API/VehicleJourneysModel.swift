@@ -73,9 +73,12 @@ struct VehicleJourney: Codable, Identifiable, Hashable {
     let calendars: [VehicleCalendar]
     let trip: JourneyPattern
     let disruptions: [JSONAnyVJ]
+    /// The number of the train, whatever the network writes in its headsigns.
     let headsign: String
     /// The network this journey was found in. Set by the backend that found it.
     var source: String?
+    /// The company that runs the train. Nil when the backend does not give it.
+    var operatorName: String?
 
     enum CodingKeys: String, CodingKey {
         case id, name
@@ -84,6 +87,12 @@ struct VehicleJourney: Codable, Identifiable, Hashable {
         case codes
         case validityPattern = "validity_pattern"
         case calendars, trip, disruptions, headsign
+    }
+
+    /// What RailMapAPI adds to the format it copies.
+    private enum ServerKeys: String, CodingKey {
+        case trainNumber = "train_number"
+        case operatorName = "operator"
     }
     
     static func == (lhs: VehicleJourney, rhs: VehicleJourney) -> Bool {
@@ -107,7 +116,8 @@ struct VehicleJourney: Codable, Identifiable, Hashable {
         trip: JourneyPattern,
         disruptions: [JSONAnyVJ],
         headsign: String,
-        source: String? = nil
+        source: String? = nil,
+        operatorName: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -120,6 +130,7 @@ struct VehicleJourney: Codable, Identifiable, Hashable {
         self.disruptions = disruptions
         self.headsign = headsign
         self.source = source
+        self.operatorName = operatorName
     }
     
     public init(from decoder: any Decoder) throws {
@@ -133,7 +144,11 @@ struct VehicleJourney: Codable, Identifiable, Hashable {
         self.calendars = try container.decode([VehicleCalendar].self, forKey: .calendars)
         self.trip = try container.decode(JourneyPattern.self, forKey: .trip)
         self.disruptions = try container.decode([JSONAnyVJ].self, forKey: .disruptions)
-        self.headsign = try container.decode(String.self, forKey: .headsign)
+        // SNCF writes the number in the headsign, the others their destination.
+        let server = try decoder.container(keyedBy: ServerKeys.self)
+        let number = try server.decodeIfPresent(String.self, forKey: .trainNumber) ?? ""
+        self.headsign = number.isEmpty ? try container.decode(String.self, forKey: .headsign) : number
+        self.operatorName = try server.decodeIfPresent(String.self, forKey: .operatorName)
     }
 }
 
