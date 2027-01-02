@@ -280,20 +280,22 @@ struct AppFeature {
 
     /// Builds the live train markers for every journey currently in its travel window.
     /// Priority for position:
-    ///   1. GTFS-RT vehicle position (from `RealtimeStatus.vehicleCoordinate`) — kept as-is.
+    ///   1. GTFS-RT vehicle position, kept as-is when it is off the drawn route.
     ///   2. Linear interpolation between scheduled stops (with GTFS-RT delays applied),
-    ///      then snapped to the route polyline so the icon stays on the rails.
+    ///      then snapped to the route polyline so the icon stays on the rails. It
+    ///      restarts from the vehicle position when there is one on the route: the
+    ///      train would otherwise stand still between two polls.
     /// Bearing falls back from GTFS-RT → route polyline tangent → segment AB.
     static func buildVehicleMarkers(
         updates: [UUID: RealtimeStatus],
         journeys: [Journey],
-        routes: [TrainRoute]
+        routes: [TrainRoute],
+        now: Date = Date()
     ) -> [VehicleMarker] {
         let estimator = PositionEstimator()
-        let now = Date()
 
         return journeys
-            .filter { $0.isActiveForTracking }
+            .filter { $0.isActiveForTracking(at: now) }
             .compactMap { journey -> VehicleMarker? in
                 guard let journeyID = journey.id else { return nil }
                 let status = updates[journeyID]
@@ -304,8 +306,13 @@ struct AppFeature {
                 let route = routes.first { $0.id == journeyID }
                 let polyline = route?.routeCoordinates ?? []
 
-                // 1. Real GPS position from GTFS-RT — never snap, this is ground truth.
-                if let coord = status?.vehicleCoordinate {
+                let fix = status?.vehicleFix(at: now)
+                let isOnRoute = fix
+                    .flatMap { BearingMath.snap(point: $0.coordinate, to: polyline) }
+                    .map { $0.distanceMeters <= shapeDriftThresholdMeters } ?? false
+
+                // 1. Real GPS position away from the route — never snap, this is ground truth.
+                if let coord = fix?.coordinate, !isOnRoute {
                     // The polyline tangent wins over the operator's reported
                     // bearing: the heading arrow is drawn on that line, and an
                     // arrow a few degrees off it reads as a rendering bug even
@@ -323,11 +330,13 @@ struct AppFeature {
                     )
                 }
 
-                // 2. Estimated position — snap onto the polyline so the train follows the rails.
+                // 2. Estimated position, from the GPS one if any — snap onto the
+                // polyline so the train follows the rails.
                 if let estimate = estimator.estimate(
                     journey: journey,
                     now: now,
-                    stopUpdates: status?.stopUpdates ?? []
+                    stopUpdates: status?.stopUpdates ?? [],
+                    fix: fix
                 ) {
                     if let snap = BearingMath.snap(point: estimate.coordinate, to: polyline) {
                         return VehicleMarker(
@@ -397,7 +406,8 @@ struct AppFeature {
         if let exact = updates.first(where: { $0.stopID == parentID }) {
             return exact
         }
-        return updates.first { update in
+        // The last one is the newest: a stop can move from one platform to another.
+        return updates.last { update in
             update.stopID.hasPrefix("\(parentID)-") || update.stopID.hasPrefix("\(parentID):")
         }
     }
@@ -440,6 +450,7 @@ struct AppFeature {
             status.vehicleCoordinate = CLLocationCoordinate2D(latitude: lat, longitude: lon)
             status.vehicleBearing = pos.bearing.map(Double.init)
             status.vehicleSpeed = pos.speed.map(Double.init)
+            status.vehicleTimestamp = pos.timestamp
         }
 
         status.alerts = alerts

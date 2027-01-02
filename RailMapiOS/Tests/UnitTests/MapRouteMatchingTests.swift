@@ -192,7 +192,165 @@ struct MapRouteMatchingTests {
         expectCoordinate(estimate.coordinate, isCloseTo: Self.lyon)
     }
 
+    // MARK: - Stops at the stations
+    //
+    // Paris 08:00 → Lyon 10:00–10:10 → Valence 11:00.
+
+    @Test("The train reaches a station at its arrival time, and stays until its departure", arguments: [
+        ("10:00:00", 1.0), ("10:05:00", 1.0), ("10:10:00", 1.0), ("09:00:00", 0.5)
+    ])
+    func trainStandsAtTheStation(time: String, progress: Double) throws {
+        let estimate = try #require(estimate(at: time))
+        expectCoordinate(estimate.coordinate, isCloseTo: between(Self.paris, Self.lyon, progress))
+    }
+
+    @Test("The train moves again from its departure time")
+    func trainLeavesAtItsDepartureTime() throws {
+        let estimate = try #require(estimate(at: "10:35:00"))
+        expectCoordinate(estimate.coordinate, isCloseTo: between(Self.lyon, Self.valence, 0.5))
+    }
+
+    @Test("The trip ends at the arrival time, even when the train goes on later")
+    func tripEndsAtTheArrivalTime() {
+        #expect(estimate(at: "10:59:59") != nil)
+        #expect(estimate(at: "11:00:01") == nil)
+    }
+
+    @Test("A late arrival made up at the station does not delay the departure")
+    func arrivalAndDepartureDelaysAreSeparate() throws {
+        // Arrives at 10:08 instead of 10:00, still leaves at 10:10.
+        let updates = [update("lyon", arrival: 480, departure: 0)]
+
+        let before = try #require(estimate(at: "10:04:00", updates: updates))
+        expectCoordinate(before.coordinate, isCloseTo: between(Self.paris, Self.lyon, 124.0 / 128))
+        let after = try #require(estimate(at: "10:35:00", updates: updates))
+        expectCoordinate(after.coordinate, isCloseTo: between(Self.lyon, Self.valence, 0.5))
+    }
+
+    @Test("A delay given for one station leaves the previous ones on time, and applies to the next")
+    func partialDelay() throws {
+        let updates = [update("lyon", arrival: 1200)]
+
+        // Left Paris on time: 70 minutes out of 140.
+        let before = try #require(estimate(at: "09:10:00", updates: updates))
+        expectCoordinate(before.coordinate, isCloseTo: between(Self.paris, Self.lyon, 0.5))
+        // Lyon 10:20–10:30, Valence 11:20.
+        let after = try #require(estimate(at: "10:55:00", updates: updates))
+        expectCoordinate(after.coordinate, isCloseTo: between(Self.lyon, Self.valence, 0.5))
+    }
+
+    @Test("A train that arrives early waits for its departure time")
+    func earlyTrainWaits() throws {
+        let updates = [update("lyon", arrival: -300)]
+        for time in ["09:55:00", "10:09:00"] {
+            let estimate = try #require(estimate(at: time, updates: updates))
+            expectCoordinate(estimate.coordinate, isCloseTo: Self.lyon)
+        }
+        let after = try #require(estimate(at: "10:35:00", updates: updates))
+        expectCoordinate(after.coordinate, isCloseTo: between(Self.lyon, Self.valence, 0.5))
+    }
+
+    @Test("A time without a delay counts, and so does the id of a platform")
+    func timesAndPlatformsAreUnderstood() throws {
+        let updates = [update("lyon-3", arrivalTime: date("2026-08-12T10:20:00Z"))]
+        let estimate = try #require(estimate(at: "10:55:00", updates: updates))
+        expectCoordinate(estimate.coordinate, isCloseTo: between(Self.lyon, Self.valence, 0.5))
+    }
+
+    @Test("The train goes through a skipped station without stopping")
+    func skippedStation() throws {
+        // 10:00 → 11:00 from Lyon, instead of 10:10 → 11:00.
+        let estimate = try #require(estimate(at: "10:30:00", updates: [update("lyon", relationship: 1)]))
+        expectCoordinate(estimate.coordinate, isCloseTo: between(Self.lyon, Self.valence, 0.5))
+    }
+
+    // MARK: - Known position
+
+    @Test("From a known position, the train goes on and keeps the delay it had there")
+    func positionCorrectsTheTimes() throws {
+        // Halfway to Lyon at 09:30 instead of 09:00: 30 minutes late, at Lyon at 10:30.
+        let fix = VehicleFix(coordinate: between(Self.paris, Self.lyon, 0.5), timestamp: date("2026-08-12T09:30:00Z"), speed: 60)
+
+        let seen = try #require(estimate(at: "09:30:00", fix: fix))
+        expectCoordinate(seen.coordinate, isCloseTo: fix.coordinate)
+        let later = try #require(estimate(at: "10:00:00", fix: fix))
+        expectCoordinate(later.coordinate, isCloseTo: between(Self.paris, Self.lyon, 0.75), tolerance: 0.01)
+        let atLyon = try #require(estimate(at: "10:35:00", fix: fix))
+        expectCoordinate(atLyon.coordinate, isCloseTo: Self.lyon)
+    }
+
+    @Test("A train seen ahead of time still waits for its departure time")
+    func earlyPosition() throws {
+        let fix = VehicleFix(coordinate: between(Self.paris, Self.lyon, 0.5), timestamp: date("2026-08-12T08:50:00Z"), speed: 60)
+
+        for time in ["09:51:00", "10:09:00"] {
+            let estimate = try #require(estimate(at: time, fix: fix))
+            expectCoordinate(estimate.coordinate, isCloseTo: Self.lyon)
+        }
+    }
+
+    @Test("A train seen at the platform leaves on time, or stays there when it is late")
+    func positionAtTheStation() throws {
+        let onTime = VehicleFix(coordinate: Self.lyon, timestamp: date("2026-08-12T10:04:00Z"))
+        let moving = try #require(estimate(at: "10:35:00", fix: onTime))
+        expectCoordinate(moving.coordinate, isCloseTo: between(Self.lyon, Self.valence, 0.5))
+
+        let late = VehicleFix(coordinate: Self.lyon, timestamp: date("2026-08-12T10:15:00Z"))
+        let waiting = try #require(estimate(at: "10:15:25", fix: late))
+        expectCoordinate(waiting.coordinate, isCloseTo: Self.lyon)
+    }
+
+    @Test("The marker moves between two positions, but one away from the route is kept as is")
+    func markersUseThePosition() throws {
+        let journey = stoppingJourney()
+        let routes = MapService().generateTrainRoutes(from: [journey])
+        let id = try #require(journey.id)
+        var status = RealtimeStatus(tripID: "trip", lastUpdated: date("2026-08-12T09:30:00Z"))
+        status.vehicleTimestamp = status.lastUpdated
+        status.vehicleSpeed = 60
+        let now = date("2026-08-12T09:32:00Z")
+
+        status.vehicleCoordinate = between(Self.paris, Self.lyon, 0.5)
+        let onRoute = try #require(AppFeature.buildVehicleMarkers(updates: [id: status], journeys: [journey], routes: routes, now: now).first)
+        #expect(onRoute.coordinate.latitude < between(Self.paris, Self.lyon, 0.51).latitude)
+
+        let away = CLLocationCoordinate2D(latitude: 47, longitude: 2)
+        status.vehicleCoordinate = away
+        let offRoute = try #require(AppFeature.buildVehicleMarkers(updates: [id: status], journeys: [journey], routes: routes, now: now).first)
+        expectCoordinate(offRoute.coordinate, isCloseTo: away)
+    }
+
     // MARK: - Helpers
+
+    private func estimate(at time: String, updates: [StopTimeUpdateDTO] = [], fix: VehicleFix? = nil) -> PositionEstimator.Estimate? {
+        PositionEstimator().estimate(journey: stoppingJourney(), now: date("2026-08-12T\(time)Z"), stopUpdates: updates, fix: fix)
+    }
+
+    private func between(_ start: CLLocationCoordinate2D, _ end: CLLocationCoordinate2D, _ progress: Double) -> CLLocationCoordinate2D {
+        CLLocationCoordinate2D(
+            latitude: start.latitude + progress * (end.latitude - start.latitude),
+            longitude: start.longitude + progress * (end.longitude - start.longitude)
+        )
+    }
+
+    private func update(
+        _ stopID: String,
+        arrival: Int32? = nil,
+        arrivalTime: Date? = nil,
+        departure: Int32? = nil,
+        relationship: Int = 0
+    ) -> StopTimeUpdateDTO {
+        StopTimeUpdateDTO(
+            stopID: stopID,
+            stopSequence: nil,
+            arrivalDelay: arrival,
+            arrivalTime: arrivalTime,
+            departureDelay: departure,
+            departureTime: nil,
+            scheduleRelationship: relationship,
+            platform: nil
+        )
+    }
 
     private func expectCoordinate(
         _ actual: CLLocationCoordinate2D,
@@ -232,6 +390,23 @@ struct MapRouteMatchingTests {
             ],
             stopIDs: ["paris", "lyon", "valence", "marseille"]
         )
+    }
+
+    /// Paris 08:00 → Lyon 10:00–10:10 → Valence 11:00, where the train stays ten
+    /// minutes more after the user gets off.
+    private func stoppingJourney() -> Journey {
+        let journey = makeJourney(
+            headsign: "6111",
+            start: date("2026-08-12T08:00:00Z"),
+            end: date("2026-08-12T11:00:00Z"),
+            legs: [(Self.paris, "departure"), (Self.lyon, ""), (Self.valence, "arrival")],
+            stopTimes: ["08:00", "10:00", "11:00"].map { date("2026-08-12T\($0):00Z") },
+            stopIDs: ["paris", "lyon", "valence"]
+        )
+        for stop in journey.stops ?? [] where stop.stopinfo?.id != "paris" {
+            stop.departureTimeUTC = stop.arrivalTimeUTC?.addingTimeInterval(10 * 60)
+        }
+        return journey
     }
 
     /// Builds a persisted journey. `legs` pairs each stop with its status —

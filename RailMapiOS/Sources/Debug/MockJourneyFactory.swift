@@ -280,7 +280,8 @@ enum MockJourneyFactory {
 
     private static func multiStop() -> (NewJourneyModel, RealtimeStatus?) {
         let now = Date()
-        let start = now.addingTimeInterval(-30 * 60)
+        // Arrives at Lyon in one minute, and leaves three minutes later.
+        let start = now.addingTimeInterval(-119 * 60)
         let trip = "MOCK-multistop"
         var journey = makeJourney(
             tripID: trip,
@@ -296,13 +297,13 @@ enum MockJourneyFactory {
         let avignon = avignonTGV(at: start.addingTimeInterval(160 * 60))
         let intermediate1 = NewStop(
             arrivalTimeUTC: lyon.arrivalTimeUTC,
-            departureTimeUTC: lyon.departureTimeUTC,
+            departureTimeUTC: lyon.departureTimeUTC.addingTimeInterval(3 * 60),
             status: "intermediate",
             stopInfo: lyon.stopInfo!
         )
         let intermediate2 = NewStop(
             arrivalTimeUTC: avignon.arrivalTimeUTC,
-            departureTimeUTC: avignon.departureTimeUTC,
+            departureTimeUTC: avignon.departureTimeUTC.addingTimeInterval(3 * 60),
             status: "intermediate",
             stopInfo: avignon.stopInfo!
         )
