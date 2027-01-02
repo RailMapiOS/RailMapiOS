@@ -21,6 +21,7 @@
 //
 
 import ComposableArchitecture
+import CoreLocation
 import Foundation
 import SwiftData
 import Testing
@@ -84,6 +85,34 @@ struct RealtimeOutcomeTests {
         var running = RealtimeStatus(tripID: "trip", lastUpdated: Self.end)
         running.stopUpdates = [Self.stopUpdate(arrivalDelay: 0)]
         #expect(!running.carryingForward(cancelled).isCancelled)
+    }
+
+    @Test("The delay of a stop the train has passed outlives its removal from the feed")
+    func passedStopsAreKept() {
+        var earlier = RealtimeStatus(tripID: "trip", lastUpdated: Self.start)
+        earlier.stopUpdates = [Self.stopUpdate("a", arrivalDelay: 600), Self.stopUpdate("b", arrivalDelay: 600), Self.stopUpdate("c", arrivalDelay: 600)]
+        var latest = RealtimeStatus(tripID: "trip", lastUpdated: Self.end)
+        latest.stopUpdates = [Self.stopUpdate("b-3", arrivalDelay: 300)]
+
+        let merged = latest.carryingForward(earlier)
+
+        // Nothing more is said of `c`, which is still ahead: the delay at `b` applies.
+        #expect(merged.stopUpdates.map(\.stopID) == ["a", "b-3"])
+        #expect(merged.stopUpdates.map(\.arrivalDelay) == [600, 300])
+    }
+
+    @Test("A position missing from a poll is kept for five minutes")
+    func recentPositionIsKept() {
+        var earlier = RealtimeStatus(tripID: "trip", lastUpdated: Self.start)
+        earlier.vehicleCoordinate = CLLocationCoordinate2D(latitude: 45, longitude: 5)
+        earlier.vehicleTimestamp = Self.start
+
+        let soon = RealtimeStatus(tripID: "trip", lastUpdated: Self.start.addingTimeInterval(60)).carryingForward(earlier)
+        #expect(soon.vehicleCoordinate?.latitude == 45)
+        #expect(soon.vehicleTimestamp == Self.start)
+
+        let late = RealtimeStatus(tripID: "trip", lastUpdated: Self.start.addingTimeInterval(600)).carryingForward(earlier)
+        #expect(late.vehicleCoordinate == nil)
     }
 
     @Test("Nothing is carried over from another trip")
@@ -279,9 +308,9 @@ struct RealtimeOutcomeTests {
         Journey.fixture(start: Self.start, end: Self.end, in: context)
     }
 
-    private static func stopUpdate(arrivalDelay: Int32) -> StopTimeUpdateDTO {
+    private static func stopUpdate(_ stopID: String = "stop", arrivalDelay: Int32) -> StopTimeUpdateDTO {
         StopTimeUpdateDTO(
-            stopID: "stop",
+            stopID: stopID,
             stopSequence: nil,
             arrivalDelay: arrivalDelay,
             arrivalTime: nil,

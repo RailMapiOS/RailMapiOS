@@ -30,6 +30,8 @@ struct RealtimeStatus: Equatable, Sendable {
     var vehicleCoordinate: CLLocationCoordinate2D?
     var vehicleBearing: Double?
     var vehicleSpeed: Double?
+    /// When the vehicle was there, which can be well before the poll.
+    var vehicleTimestamp: Date?
 
     /// Active alerts touching this trip.
     var alerts: [AlertDTO] = []
@@ -48,7 +50,19 @@ struct RealtimeStatus: Equatable, Sendable {
         lhs.isCancelled == rhs.isCancelled &&
         lhs.alerts == rhs.alerts &&
         lhs.stopUpdates == rhs.stopUpdates &&
+        lhs.vehicleTimestamp == rhs.vehicleTimestamp &&
         coordEqual(lhs.vehicleCoordinate, rhs.vehicleCoordinate)
+    }
+
+    /// How long a position tells where the train is, and how late it runs.
+    static let fixLifetime: TimeInterval = 5 * 60
+
+    /// The last known position of the train, unless it is too old to be of use.
+    func vehicleFix(at now: Date) -> VehicleFix? {
+        guard let vehicleCoordinate else { return nil }
+        let timestamp = vehicleTimestamp ?? lastUpdated
+        guard now.timeIntervalSince(timestamp) < Self.fixLifetime else { return nil }
+        return VehicleFix(coordinate: vehicleCoordinate, timestamp: timestamp, speed: vehicleSpeed)
     }
 
     /// Fills what this snapshot does not know from an earlier one.
@@ -69,7 +83,24 @@ struct RealtimeStatus: Equatable, Sendable {
         if merged.departureDelaySeconds == nil { merged.departureDelaySeconds = earlier.departureDelaySeconds }
         if merged.departurePlatform == nil { merged.departurePlatform = earlier.departurePlatform }
         if merged.stopUpdates.isEmpty, !merged.isCancelled { merged.isCancelled = earlier.isCancelled }
+        merged.stopUpdates = earlier.passedStops(before: stopUpdates) + stopUpdates
+        if merged.vehicleCoordinate == nil, let fix = earlier.vehicleFix(at: lastUpdated) {
+            merged.vehicleCoordinate = fix.coordinate
+            merged.vehicleTimestamp = fix.timestamp
+            merged.vehicleSpeed = fix.speed
+            merged.vehicleBearing = earlier.vehicleBearing
+        }
         return merged
+    }
+
+    /// The updates of the stops that come before those of a newer snapshot: the
+    /// train has passed them. Without their delay, it would jump ahead on the map.
+    private func passedStops(before newer: [StopTimeUpdateDTO]) -> [StopTimeUpdateDTO] {
+        Array(stopUpdates.prefix { stop in
+            // The id changes when the platform is announced, see `AppFeature.matchingStopUpdate`.
+            AppFeature.matchingStopUpdate(in: newer, parentID: stop.stopID) == nil
+                && !newer.contains { AppFeature.matchingStopUpdate(in: [stop], parentID: $0.stopID) != nil }
+        })
     }
 
     private static func coordEqual(_ a: CLLocationCoordinate2D?, _ b: CLLocationCoordinate2D?) -> Bool {
