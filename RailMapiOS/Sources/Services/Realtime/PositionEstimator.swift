@@ -42,6 +42,15 @@ struct PositionEstimator: Sendable {
         var status: String?
     }
 
+    /// The train seen between a stop and the next one.
+    private struct Leg {
+        /// The stop it comes from.
+        let index: Int
+        /// From the straight line between both stops.
+        let distance: CLLocationDistance
+        let delay: TimeInterval
+    }
+
     /// Within this distance of a station, a train that does not move is at the platform.
     private static let stationRadius: CLLocationDistance = 300
     /// How long a train seen at the platform after its departure time is kept
@@ -112,35 +121,36 @@ struct PositionEstimator: Sendable {
     /// still leaves on time, unless the network says otherwise.
     private static func calls(of stops: [Stop], updates: [StopTimeUpdateDTO]) -> [Call] {
         // Sorted by *scheduled* time: delays may not preserve order.
-        let scheduled = stops.compactMap { stop -> (stop: Stop, arrival: Date, departure: Date, coord: CLLocationCoordinate2D)? in
+        let scheduled = stops.compactMap { stop -> (stop: Stop, call: Call)? in
             guard let latitude = stop.stopinfo?.latitude, let longitude = stop.stopinfo?.longitude,
                   let arrival = stop.arrivalTimeUTC ?? stop.departureTimeUTC,
                   let departure = stop.departureTimeUTC ?? stop.arrivalTimeUTC
             else { return nil }
-            return (stop, arrival, departure, CLLocationCoordinate2D(latitude: latitude, longitude: longitude))
+            let coord = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+            return (stop, Call(coord: coord, arrival: arrival, departure: departure, status: stop.status?.lowercased()))
         }
-        .sorted { $0.departure < $1.departure }
+        .sorted { $0.call.departure < $1.call.departure }
 
         var delay: TimeInterval = 0
         var previousDeparture = Date.distantPast
-        return scheduled.map { entry in
-            let update = entry.stop.stopinfo?.id.flatMap { AppFeature.matchingStopUpdate(in: updates, parentID: $0) }
+        return scheduled.map { stop, call in
+            let update = stop.stopinfo?.id.flatMap { AppFeature.matchingStopUpdate(in: updates, parentID: $0) }
             let arrivalDelay = update?.arrivalDelay.map(TimeInterval.init)
-                ?? update?.arrivalTime?.timeIntervalSince(entry.arrival)
+                ?? update?.arrivalTime?.timeIntervalSince(call.arrival)
                 ?? delay
             let departureDelay = update?.departureDelay.map(TimeInterval.init)
-                ?? update?.departureTime?.timeIntervalSince(entry.departure)
+                ?? update?.departureTime?.timeIntervalSince(call.departure)
                 ?? max(0, arrivalDelay)
             delay = departureDelay
 
             // A train cannot arrive before it left the previous stop.
-            let arrival = max(entry.arrival.addingTimeInterval(arrivalDelay), previousDeparture)
+            let arrival = max(call.arrival.addingTimeInterval(arrivalDelay), previousDeparture)
             // 1 is SKIPPED: the train goes through without stopping.
             let departure = update?.scheduleRelationship == 1
                 ? arrival
-                : max(entry.departure.addingTimeInterval(departureDelay), arrival)
+                : max(call.departure.addingTimeInterval(departureDelay), arrival)
             previousDeparture = departure
-            return Call(coord: entry.coord, arrival: arrival, departure: departure, status: entry.stop.status?.lowercased())
+            return Call(coord: call.coord, arrival: arrival, departure: departure, status: call.status)
         }
     }
 
@@ -181,13 +191,13 @@ struct PositionEstimator: Sendable {
 
         // Between which stops? The line can turn back at a station, and pass twice
         // near the same place: then the times tell which passage it is.
-        let legs = calls.indices.dropLast().compactMap { index -> (index: Int, distance: Double, delay: TimeInterval)? in
+        let legs = calls.indices.dropLast().compactMap { index -> Leg? in
             let (start, end) = (calls[index], calls[index + 1])
             guard let snap = BearingMath.snap(point: fix.coordinate, to: [start.coord, end.coord]) else { return nil }
             let (done, left) = (distance(start.coord, fix.coordinate), distance(fix.coordinate, end.coord))
             let fraction = done + left > 0 ? done / (done + left) : 0
             let expected = start.departure.addingTimeInterval(fraction * end.arrival.timeIntervalSince(start.departure))
-            return (index, snap.distanceMeters, time.timeIntervalSince(expected))
+            return Leg(index: index, distance: snap.distanceMeters, delay: time.timeIntervalSince(expected))
         }
         let closest = legs.map(\.distance).min() ?? 0
         guard let leg = legs.filter({ $0.distance <= closest + 500 }).min(by: { abs($0.delay) < abs($1.delay) }) else { return calls }
